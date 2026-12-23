@@ -19,15 +19,35 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env")
-PROD = os.getenv("PRODUCTION") == "1"
-URL = os.getenv("APP_URL", "http://localhost:3217").rstrip("/")
+SERVERLESS = os.getenv("VERCEL") == "1"
+if not SERVERLESS:
+    load_dotenv(ROOT / ".env")
+PROD = SERVERLESS or os.getenv("PRODUCTION") == "1"
+host = os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+URL = (
+    os.getenv("APP_URL") or (f"https://{host}" if host else "http://localhost:3217")
+).rstrip("/")
 SEED = os.getenv("SEED")
 if not SEED or len(SEED) < 32 or (PROD and not URL.startswith("https://")):
     raise RuntimeError(
         "Configure a private SEED of 32+ characters and HTTPS in production"
     )
-engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+if SERVERLESS:
+    # Supavisor transaction mode cannot keep prepared statements between requests.
+    engine = create_engine(
+        os.environ["DATABASE_URL"],
+        pool_size=2,
+        max_overflow=2,
+        pool_pre_ping=True,
+        connect_args={
+            "prepare_threshold": None,
+            "connect_timeout": 10,
+            "sslmode": "verify-full",
+            "sslrootcert": str(Path(__file__).with_name("supabase-ca.crt")),
+        },
+    )
+else:
+    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
 DB = sessionmaker(engine, expire_on_commit=False)
 Base = declarative_base()
 

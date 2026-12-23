@@ -1,5 +1,10 @@
-export const base = process.env.SITE_URL || "http://localhost:3217";
-export const origin = process.env.API_ORIGIN || "http://127.0.0.1:8317";
+const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+export const base =
+  process.env.SITE_URL ||
+  (productionHost ? "https://" + productionHost : "http://localhost:3217");
+export const origin =
+  process.env.API_ORIGIN ||
+  (process.env.VERCEL === "1" ? base : "http://127.0.0.1:8317");
 export const routes = [
   "",
   "practice",

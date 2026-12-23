@@ -337,3 +337,17 @@ def test_easy_practice_preserves_links():
         assert set(practice_editions(db, 1900, [original.id])) == set(ids)
         assert db.get(Puzzle, original.id).pool == "practice" and clue.first == other.id
         db.rollback()
+
+
+def test_serverless_schedule(monkeypatch):
+    import main
+
+    calls = []
+    monkeypatch.setattr(main, "schedule", lambda db: calls.append(True))
+    today = now().date()
+    with DB.begin() as db:
+        main.ensure_schedule(db, today + timedelta(days=1000))
+        assert calls == [True]
+        # The fixture includes the previous seven days.
+        main.ensure_schedule(db, today - timedelta(days=7))
+        assert calls == [True]

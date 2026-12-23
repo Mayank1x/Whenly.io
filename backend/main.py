@@ -11,6 +11,17 @@ from game import *
 from content import schedule, practice_editions
 
 
+def ensure_schedule(db, day):
+    # Refill in batches. Recheck after the lock if several requests arrive together.
+    def ready():
+        return db.get(Daily, day) and db.get(Daily, day + timedelta(days=7))
+
+    if not ready():
+        db.execute(text("select pg_advisory_xact_lock(871004)"))
+        if not ready():
+            schedule(db)
+
+
 def maintain():
     with DB.begin() as db:
         expire(db, now())
@@ -30,6 +41,9 @@ async def worker():
 
 @asynccontextmanager
 async def lifespan(app):
+    if SERVERLESS:
+        yield
+        return
     await asyncio.to_thread(maintain)
     task = asyncio.create_task(worker())
     yield
@@ -205,6 +219,8 @@ def health(db=Depends(transaction)):
 def today(db=Depends(transaction), u=Depends(player)):
     t = now()
     expire(db, t)
+    if SERVERLESS:
+        ensure_schedule(db, t.date())
     return response(db, daily(db, u, t), t)
 
 
