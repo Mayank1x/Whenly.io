@@ -1,0 +1,11 @@
+fastapi>=0.115,<0.130
+uvicorn>=0.34,<0.41
+SQLAlchemy>=2.0.38,<2.1
+alembic>=1.15,<1.19
+pydantic>=2.10,<3
+psycopg[binary]>=3.2,<3.4
+authlib>=1.6,<2
+httpx>=0.28,<0.29
+itsdangerous>=2.2,<3
+python-dotenv>=1,<2
+pytest>=8,<10
