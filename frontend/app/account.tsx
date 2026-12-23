@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { api } from "./ui";
 import { Clock } from "./extras";
+import { Trophy, Search, ChevronLeft, ChevronRight } from "lucide-react";
 type Values = Record<string, number | string>;
 type Profile = {
   verified: boolean;
@@ -18,8 +19,17 @@ export function List({ data }: { data: Values }) {
     <dl>
       {Object.entries(data).map(([key, v]) => (
         <div key={key} className="row py-1 border-b border-current/10 gap-2">
-          <dt>{key}</dt>
-          <dd className="font-mono">{v}</dd>
+          <dt>
+            {key === "guesses"
+              ? "Average guesses"
+              : key === "clues"
+                ? "Average clues"
+                : key.replace(/([a-z])([A-Z])/g, "$1 $2")}
+          </dt>
+          <dd className="font-mono">
+            {v}
+            {key === "winRate" ? "%" : ""}
+          </dd>
         </div>
       ))}
     </dl>
@@ -59,8 +69,8 @@ export function Account({ stats }: { stats: boolean }) {
               <a href="/api/v1/login">Continue with Google</a>
             ) : (
               <small>
-                Google sign-in isn’t configured on this server. You can play as
-                a guest.
+                Sign-in is currently unavailable. You can keep playing as a
+                guest.
               </small>
             )}
           </>
@@ -91,7 +101,7 @@ export function Account({ stats }: { stats: boolean }) {
   const days = Object.keys(history);
   return (
     <>
-      <div className="flex items-center gap-3 mb-4">
+      <div className="rank-header flex items-center gap-3 mb-4">
         <svg
           aria-hidden
           viewBox="0 0 40 48"
@@ -176,6 +186,8 @@ export function Board() {
     [b, B] = useState<{
       rows: Row[];
       me?: Row;
+      personal?: Omit<Row, "rank">;
+      players?: number;
       remaining: number;
       more: boolean;
     }>();
@@ -197,7 +209,9 @@ export function Board() {
           .then((x) => {
             if (keep) B(x);
           })
-          .catch((e) => E(e.message)),
+          .catch((e) => {
+            if (keep) E(e.message);
+          }),
       220,
     );
     return () => {
@@ -207,26 +221,38 @@ export function Board() {
   }, [period, q, page]);
   function row(x: Row) {
     return (
-      <div
-        key={x.name}
-        className="row border-b border-current/10 py-3 flex-wrap"
-        style={{ color: x.mine ? "var(--green)" : "inherit" }}
-      >
-        <b>
-          #{x.rank} {x.name} {x.mine && "· You"}
-        </b>
-        <b>{x.score} pts</b>
-        <small className="w-full">
-          {x.games} played · {x.average} avg · {x.misses} misses · {x.extras}{" "}
-          extra clues · {(x.duration / 1000).toFixed(3)}s
-        </small>
+      <div key={x.name} className="standing" data-mine={x.mine}>
+        <span
+          className="place"
+          data-place={x.rank}
+          aria-label={"Rank " + x.rank}
+        >
+          {x.rank <= 3 && <Trophy />}#{x.rank}
+        </span>
+        <div>
+          <b>
+            {x.name}
+            {x.mine && <em> You</em>}
+          </b>
+          <small>
+            {period === "daily"
+              ? x.misses + " missed · " + x.extras + " extra clues"
+              : x.games + " counted · " + x.average + " avg"}{" "}
+            · {(x.duration / 1000).toFixed(1)}s
+          </small>
+        </div>
+        <strong>
+          {x.score.toLocaleString("en-US")}
+          <small>pts</small>
+        </strong>
       </div>
     );
   }
   return (
-    <section className="panel">
+    <section className="panel board">
+      <div className="eyebrow">Global rankings</div>
       <h1 className="heading">Leaderboard</h1>
-      <div className="actions my-4">
+      <div className="periods">
         {["daily", "weekly", "monthly"].map((p) => (
           <button
             className="capitalize"
@@ -241,47 +267,89 @@ export function Board() {
           </button>
         ))}
       </div>
-      <input
-        placeholder="Find a player"
-        aria-label="Search public usernames"
-        value={q}
-        maxLength={24}
-        onChange={(e) => {
-          Q(e.target.value);
-          N(0);
-        }}
-      />
+      {b && (b.me || b.personal) && (
+        <div className="standing-summary">
+          <div>
+            <small>
+              {b.me ? "Your " + period + " rank" : "Your private score"}
+            </small>
+            <b>{b.me ? "#" + b.me.rank + " of " + b.players : "Guest"}</b>
+          </div>
+          <div>
+            <small>Points</small>
+            <b>{(b.me || b.personal)!.score.toLocaleString("en-US")}</b>
+          </div>
+          <div>
+            <small>Games counted</small>
+            <b>{(b.me || b.personal)!.games}</b>
+          </div>
+        </div>
+      )}
+      <label className="entry">
+        <Search />
+        <input
+          placeholder="Search players"
+          aria-label="Search public usernames"
+          value={q}
+          maxLength={24}
+          onChange={(e) => {
+            Q(e.target.value);
+            N(0);
+          }}
+        />
+      </label>
       {b ? (
         <>
-          <p>
-            Provisional · resets in <Clock seconds={b.remaining} />
+          <p className="reset">
+            {b.players != null && (
+              <span>
+                {b.players} ranked {b.players === 1 ? "player" : "players"}
+              </span>
+            )}
+            <span>
+              Resets in <Clock seconds={b.remaining} />
+            </span>
           </p>
           {b.rows.map(row)}
           {!b.rows.length && (
-            <p>
-              {q
-                ? "No matching players."
-                : "No verified players have finished in this period yet."}
-            </p>
+            <div className="empty">
+              <Trophy />
+              <p>
+                {q ? "No players match your search" : "No ranked scores yet"}
+              </p>
+              {!q && (
+                <a className="primary" href="/">
+                  Play today’s puzzle
+                </a>
+              )}
+            </div>
           )}
-          {b.me && !b.rows.some((r) => r.mine) && row(b.me)}
-          <div className="row my-4">
-            <button disabled={!page} onClick={() => N(page - 1)}>
-              Previous
-            </button>
-            {page + 1}
-            <button disabled={!b.more} onClick={() => N(page + 1)}>
-              Next
-            </button>
-          </div>
+
+          {(page > 0 || b.more) && (
+            <div className="row my-4">
+              <button disabled={!page} onClick={() => N(page - 1)}>
+                <ChevronLeft />
+                Previous
+              </button>
+              {page + 1}
+              <button disabled={!b.more} onClick={() => N(page + 1)}>
+                Next
+                <ChevronRight />
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <p>{error || "Loading rankings…"}</p>
       )}
       <small>
-        Verified accounts only. Weekly scores include your best five games from
-        Monday UTC. Monthly scores include your best 25. Ties favour fewer
-        misses, then fewer extra clues, then less elapsed time.
+        Only verified accounts appear publicly.{" "}
+        {period === "daily"
+          ? "Today’s daily puzzle counts."
+          : period === "weekly"
+            ? "Your best five daily games since Monday UTC count."
+            : "Your best 25 daily games this month count."}{" "}
+        Ties favour fewer misses, then fewer extra clues, then less time.
       </small>
     </section>
   );

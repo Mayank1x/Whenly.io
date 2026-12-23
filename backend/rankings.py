@@ -115,23 +115,25 @@ def leaderboard(db, u, t, period, search, page):
         limit = 25
     sql = text("""
     WITH games AS (
-     SELECT u.id,u.name,a.score,a.misses,a.extras,a.duration,
+     SELECT u.id,u.name,u.verified,a.score,a.misses,a.extras,a.duration,
       row_number() over(partition by u.id order by score desc,misses,extras,duration,ranked_day) as best
      FROM game_attempts a JOIN users u ON u.id=a."user"
-     WHERE u.verified AND a.finished AND a.ranked_day>=:start AND a.ranked_day<:end
+     WHERE (u.verified OR u.id=:me) AND a.finished AND a.ranked_day>=:start AND a.ranked_day<:end
     ), totals AS (
-     SELECT id,name,sum(score)::int score,count(*) games,round(avg(score),1) average,
+     SELECT id,name,verified,sum(score)::int score,count(*) games,round(avg(score),1) average,
             sum(misses) misses,sum(extras) extras,sum(duration)::bigint duration
-     FROM games WHERE best<=:lim GROUP BY id,name
+     FROM games WHERE best<=:lim GROUP BY id,name,verified
     ), board AS (
-     SELECT *,rank() over(order by score desc,misses,extras,duration) AS rank FROM totals
+     SELECT *,rank() over(order by score desc,misses,extras,duration) AS rank, count(*) over() AS players FROM totals WHERE verified
     ), filtered AS (
-     SELECT *,row_number() over(order by rank,name) pos FROM board
+     SELECT *,row_number() over(order by rank,name,id) pos FROM board
      WHERE strpos(lower(name),lower(:q))>0
     )
-    SELECT name,score,games,average,misses,extras,duration,rank,id=:me AS mine,false AS pinned
+    SELECT name,score,games,average,misses,extras,duration,rank,players,id=:me AS mine,false AS pinned
     FROM filtered WHERE pos>:offset AND pos<=:offset+21
-    UNION ALL SELECT name,score,games,average,misses,extras,duration,rank,true,true FROM board WHERE id=:me
+    UNION ALL SELECT name,score,games,average,misses,extras,duration,rank,players,true,true FROM board WHERE id=:me
+    UNION ALL SELECT name,score,games,average,misses,extras,duration,NULL,
+      (SELECT count(*) FROM board),true,true FROM totals WHERE id=:me AND NOT verified
     ORDER BY pinned,rank,name
     """)
     rows = [
@@ -144,7 +146,9 @@ def leaderboard(db, u, t, period, search, page):
     return dict(
         rows=rows[:20],
         more=len(rows) > 20,
-        me=me,
+        me=me if me and me["rank"] else None,
+        personal=me if me and not me["rank"] else None,
+        players=me["players"] if me else rows[0]["players"] if rows else None,
         remaining=int((day_end(end - timedelta(days=1)) - t).total_seconds()),
     )
 
@@ -172,8 +176,16 @@ def capsule(db, year):
         .order_by(Fact.difficulty, Fact.category, Fact.id)
         .all()
     )
-    rows.sort(key=lambda f: f.id.startswith("UN-"))
-    return [dict(event=caption(f), url=f.source) for f in rows[:12]]
+    rows.sort(
+        key=lambda f: (
+            f.difficulty,
+            not f.id.startswith(("Story-", "IndianFilm-", "milestone-")),
+            f.id.startswith("UN-"),
+        )
+    )
+    return [
+        dict(event=caption(f), url=f.source, category=NAMES[f.category]) for f in rows
+    ]
 
 
 def result(db, a, t, target):
@@ -181,7 +193,6 @@ def result(db, a, t, target):
         "year": target,
         "title": title(a.score),
         "duration": a.duration,
-        "summary": capsule(db, target),
         "streak": stats(db, a.user, t)["streak"],
         "global": {},
         "percentile": None,

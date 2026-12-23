@@ -1,5 +1,6 @@
 "use client";
 import type { GameData } from "./game";
+import { scoreCard } from "./scorecard";
 import { useEffect, useState } from "react";
 export function Clock({ seconds }: { seconds: number }) {
   const [s, S] = useState(seconds);
@@ -22,30 +23,86 @@ export function Clock({ seconds }: { seconds: number }) {
 
 import { api, Modal } from "./ui";
 import { List } from "./account";
-import { Download, Share2, Users } from "lucide-react";
+import {
+  Download,
+  Share2,
+  Users,
+  Check,
+  Compass,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  Clock3,
+  Trophy,
+  Copy,
+  MessageCircle,
+} from "lucide-react";
 import { Ad, track } from "./optional";
 
 export function Result({ g, again }: { g: GameData; again: () => void }) {
   const r = g.result!;
   const [url, U] = useState(""),
     [msg, M] = useState(""),
-    [share, S] = useState(false);
+    [share, S] = useState(false),
+    [preparing, setPreparing] = useState(false);
+  const [cards, setCards] = useState<string[]>([]);
+  const [rank, setRank] = useState<{ rank: number; players: number }>();
+  useEffect(() => {
+    if (g.mode !== "daily" || g.date !== new Date().toISOString().slice(0, 10))
+      return;
+    let live = true;
+    api("board?period=daily", {})
+      .then((b) => {
+        if (live && b.me) setRank(b.me);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [g.id, g.mode, g.date]);
   const link =
-    typeof window === "undefined"
-      ? ""
-      : location.origin + (g.mode === "practice" ? "/practice" : "/");
-  const label = g.mode === "daily" ? "#" + g.number : g.mode;
+    url || (typeof window === "undefined" ? "" : location.origin + "/");
+  const label =
+    g.mode === "daily"
+      ? "Daily #" + g.number
+      : g.mode === "practice"
+        ? "Practice"
+        : "Challenge";
+  useEffect(() => {
+    if (!share || cards.length) return;
+    let live = true;
+    Promise.all([scoreCard(g, label, false), scoreCard(g, label, true)])
+      .then((images) => {
+        if (live) setCards(images);
+      })
+      .catch(() => {
+        if (live) M("Image unavailable. You can still share the text.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [share, cards.length, g.id, label]);
   const blocks =
-    g.guesses.map((x) => (x.hint === "Correct" ? "🟩" : "🟨")).join("") +
-    "⬜".repeat(5 - g.guesses.length);
+    g.guesses
+      .map((x) =>
+        x.hint === "Correct" ? "🟩" : x.hint === "Earlier" ? "⬇️" : "⬆️",
+      )
+      .join("") + "⬜".repeat(5 - g.guesses.length);
   const text = [
-    "Whenly " + label,
-    g.score + "/1000",
+    "Whenly.fun " + label,
+    g.score.toLocaleString("en-US") +
+      "/1,000 points · " +
+      g.guesses.length +
+      "/5 guesses",
     blocks,
-    g.clues.length + " clues used",
-    r.streak + "-day streak",
+    g.clues.length + (g.clues.length === 1 ? " clue used" : " clues used"),
+    ...(g.mode === "daily" && r.streak ? [r.streak + "-day streak"] : []),
     "",
-    "Can you beat me?",
+    g.score === 1000
+      ? "Can you match my perfect score?"
+      : g.score
+        ? "Can you beat my score?"
+        : "Can you find the year?",
     link,
   ].join("\n");
   async function copy(s: string) {
@@ -66,67 +123,67 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
       if ((e as Error).name !== "AbortError") await copy(text);
     }
   }
-  async function challenge() {
+  async function challenge(openShare = false) {
+    setPreparing(true);
+    M("");
     try {
+      if (url) {
+        if (openShare) S(true);
+        else await copy(url);
+        return;
+      }
       const c = await api("games/" + g.id + "/challenge", {});
       const path = location.origin + "/challenge/" + c.token;
       U(path);
       track("challenge_created");
-      await copy(path);
+      if (openShare) S(true);
+      else await copy(path);
     } catch (e) {
       M((e as Error).message);
+    } finally {
+      setPreparing(false);
     }
   }
-  async function download(story: boolean) {
-    const canvas = document.createElement("canvas"),
-      w = (canvas.width = story ? 1080 : 1200),
-      h = (canvas.height = story ? 1920 : 630),
-      c = canvas.getContext("2d")!;
-    await document.fonts.ready;
-    c.fillStyle = "#f8f7f2";
-    c.fillRect(0, 0, w, h);
-    c.strokeStyle = "#21664e";
-    c.lineWidth = 3;
-    c.strokeRect(32, 32, w - 64, h - 64);
-    c.translate(w / 2, h / 2);
-    if (story) c.scale(1.25, 1.25);
-    c.textAlign = "center";
-    c.fillStyle = "#21664e";
-    c.font = '700 68px "Fraunces Variable"';
-    c.fillText("Whenly", 0, -188);
-    c.font = '500 27px "IBM Plex Mono"';
-    c.fillText(label, 0, -137);
-    c.fillStyle = "#1c211f";
-    c.font = '650 94px "Fraunces Variable"';
-    c.fillText(g.score + " / 1000", 0, -28);
-    for (let i = 0; i < 5; i++) {
-      c.fillStyle =
-        i >= g.guesses.length
-          ? "#dadbd3"
-          : g.guesses[i].hint === "Correct"
-            ? "#21664e"
-            : "#ce8942";
-      c.fillRect(i * 67 - 160, 10, 53, 53);
-    }
-    c.fillStyle = "#21664e";
-    c.font = '500 30px "DM Sans Variable"';
-    c.fillText(g.clues.length + " clues · " + r.streak + "-day streak", 0, 131);
-    c.fillText("Can you beat me?  " + location.host, 0, 218, 760);
+  function download(story: boolean) {
     const a = document.createElement("a");
-    a.download = "whenly-" + w + ".png";
-    a.href = canvas.toDataURL();
+    a.download = story ? "whenly-1080.png" : "whenly-1200.png";
+    a.href = cards[story ? 1 : 0];
     a.click();
     track("shared");
   }
   return (
     <>
-      <section className="panel text-center my-4">
-        <h2 className="text-3xl">{r.title}</h2>
-        <strong>{g.score} / 1,000 points</strong>
-        <p>
-          {g.guesses.length} guesses · {g.clues.length} clues ·{" "}
-          {(r.duration / 1000).toFixed(1)} s · {r.streak}-day streak
-        </p>
+      <section className="panel result text-center my-4" data-win={!!g.score}>
+        <div className="eyebrow">
+          {g.score ? "Year discovered" : "Puzzle closed"}
+        </div>
+        <h2 className="heading">{r.title}</h2>
+        {g.mode === "daily" && (
+          <a className="my-place" href="/leaderboard">
+            <Trophy />{" "}
+            {rank
+              ? "Daily rank #" + rank.rank + " of " + rank.players
+              : "View daily leaderboard"}{" "}
+            <ArrowRight />
+          </a>
+        )}
+        <dl className="results-grid">
+          {[
+            ["Clues", g.clues.length + "/8"],
+            ["Time", (r.duration / 1000).toFixed(1) + "s"],
+            g.mode === "daily"
+              ? ["Daily streak", r.streak]
+              : [
+                  "Misses",
+                  g.guesses.filter((x) => x.hint !== "Correct").length,
+                ],
+          ].map(([label, v]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
         {g.opponent !== undefined && (
           <div className="actions mb-3">
             <b>You · {g.score}</b>
@@ -136,17 +193,43 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
         {r.percentile != null && (
           <p>Scored above {r.percentile}% of finishers</p>
         )}
+        <div className="trail" aria-label="Guess history">
+          {Array.from({ length: 5 }, (_, i) => {
+            const hint = g.guesses[i]?.hint;
+            return (
+              <span key={i} data-hint={hint} aria-label={hint || "Unused"}>
+                {hint === "Correct" ? (
+                  <Check />
+                ) : hint === "Earlier" ? (
+                  <ArrowDown />
+                ) : hint === "Later" ? (
+                  <ArrowUp />
+                ) : (
+                  ""
+                )}
+              </span>
+            );
+          })}
+        </div>
         <div className="actions">
-          <button className="primary" onClick={() => S(true)}>
+          <button
+            className="primary"
+            disabled={preparing}
+            onClick={() => challenge(true)}
+          >
             <Share2 />
             Share result
           </button>
-          <button className="secondary flex" onClick={challenge}>
+          <button
+            className="secondary flex"
+            disabled={preparing}
+            onClick={() => challenge()}
+          >
             <Users />
             Challenge a friend
           </button>
         </div>
-        {url && (
+        {url && !share && (
           <input
             readOnly
             aria-label="Challenge link"
@@ -160,33 +243,24 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
           </p>
         )}
         {g.mode === "practice" && (
-          <button className="primary mx-auto" onClick={again}>
+          <button className="replay" onClick={again}>
             Play again
           </button>
         )}
-        <small>
+        <small className="next-game">
+          <Clock3 />
           Next daily in <Clock seconds={g.remaining} />
         </small>
       </section>
-      <section className="panel">
-        <h2>Time capsule · {r.year}</h2>
-        {r.summary.map((f) => (
-          <p key={f.event}>
-            <a href={f.url} target="_blank" rel="noreferrer">
-              {f.event}
-            </a>
-          </p>
-        ))}
-        {g.mode === "daily" && (
-          <>
-            <h2 className="mt-6">Daily results</h2>
-            <small>
-              Provisional until midnight UTC. Comparisons begin at 20 results.
-            </small>
-            <List data={r.global} />
-          </>
-        )}
-      </section>
+      {g.mode === "daily" && (
+        <section className="panel daily-summary">
+          <h2>Daily results</h2>
+          <small>
+            Live until midnight UTC. Comparisons start at 20 finishes.
+          </small>
+          <List data={r.global} />
+        </section>
+      )}
       <Ad />
       {share && (
         <Modal
@@ -196,14 +270,30 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
             M("");
           }}
         >
-          <pre className="mb-4 whitespace-pre-wrap">{text}</pre>
-          <div className="actions">
+          {cards[0] && (
+            <img
+              src={cards[0]}
+              className="card-preview"
+              alt={
+                label +
+                " · " +
+                g.score +
+                " points · " +
+                g.guesses.length +
+                " guesses"
+              }
+            />
+          )}
+
+          <div className="share-buttons">
             <button onClick={send} className="primary">
-              Share
+              <Share2 /> Share
             </button>
-            <button onClick={() => copy(text)}>Copy</button>
+            <button onClick={() => copy(text)}>
+              <Copy /> Copy result
+            </button>
             <a href={"https://wa.me/?text=" + encodeURIComponent(text)}>
-              WhatsApp
+              <MessageCircle /> WhatsApp
             </a>
             <a
               href={
@@ -211,19 +301,27 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
                 encodeURIComponent(text)
               }
             >
-              X
+              Post on X
             </a>
             {[false, true].map((s) => (
               <button
                 className="secondary flex"
+                aria-label={s ? "1080 × 1920" : "1200 × 630"}
                 key={String(s)}
+                disabled={!cards.length}
                 onClick={() => download(s)}
               >
                 <Download />
-                {s ? "1080 × 1920" : "1200 × 630"}
+                <span>
+                  {s ? "Story" : "Score card"}
+                  <small>{s ? "1080 × 1920" : "1200 × 630"}</small>
+                </span>
               </button>
             ))}
           </div>
+          <button className="copy-challenge" onClick={() => copy(link)}>
+            <Users /> Copy challenge link
+          </button>
           <p className="break-all" role="status">
             {msg}
           </p>
@@ -241,6 +339,7 @@ export function Practice({
 }) {
   const [range, R] = useState(0),
     [birth, B] = useState("");
+  const currentYear = new Date().getUTCFullYear();
   const limits = [
     [1900, 9999],
     [1900, 1949],
@@ -249,24 +348,32 @@ export function Practice({
     [2000, 9999],
     [Number(birth), 9999],
   ];
+  const [low, high] = limits[range];
+  const validStart = Number.isInteger(low) && low >= 1900 && low <= currentYear;
   return (
-    <section className="panel">
-      <h1 className="heading">Practice</h1>
+    <section className="panel practice">
+      <div className="eyebrow">
+        <Compass /> Practice mode
+      </div>
+      <h1 className="heading">Choose an era</h1>
       <p>
-        Play as often as you like. Your daily score and streak stay separate.
+        Choose a time period and guess the year. Practice as often as you like
+        without changing your daily streak.
       </p>
+      <div className="era-scale" aria-hidden="true">
+        <span>{validStart ? low : "—"}</span>
+        <span className="rule" />
+        <span>{Math.min(high, currentYear)}</span>
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          let [low, high] = limits[range];
+          if (!validStart) return;
           play({ low, high, key: crypto.randomUUID() });
         }}
       >
-        <select
-          aria-label="Year range"
-          value={range}
-          onChange={(e) => R(+e.target.value)}
-        >
+        <fieldset className="eras">
+          <legend className="sr-only">Year range</legend>
           {[
             "All years",
             "1900–1949",
@@ -275,28 +382,38 @@ export function Practice({
             "2000 onward",
             "In my lifetime",
           ].map((s, i) => (
-            <option key={s} value={i}>
-              {s}
-            </option>
+            <label key={s}>
+              <input
+                type="radio"
+                name="era"
+                value={i}
+                checked={range === i}
+                onChange={() => R(i)}
+              />
+              <span>
+                {s}
+                {i === range && <Check />}
+              </span>
+            </label>
           ))}
-        </select>
+        </fieldset>
         {range === 5 && (
           <label>
-            How well do you remember the world you grew up in?
+            Birth year
             <input
               type="number"
               placeholder="Birth year"
               required
               min={1900}
-              max={new Date().getFullYear() - 1}
+              max={currentYear}
               value={birth}
               onChange={(e) => B(e.target.value)}
             />
-            <small>The year is only used to filter this round.</small>
+            <small>Only events from your birth year onward</small>
           </label>
         )}
         <button className="primary mt-4" disabled={busy}>
-          Start practice
+          Start practice <ArrowRight />
         </button>
       </form>
     </section>

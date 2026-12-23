@@ -28,23 +28,26 @@ export default async function Public({ params }: Props) {
   const email = process.env.CONTACT_EMAIL;
   return (
     <main>
-      <article className="panel">
-        <h1 className="heading capitalize">{slug.replaceAll("-", " ")}</h1>
+      <article className="panel editorial">
+        <h1 className="heading">
+          {slug === "how-to-play"
+            ? "How to play"
+            : slug[0].toUpperCase() + slug.slice(1)}
+        </h1>
+        <div className="rule" aria-hidden="true" />
         {slug === "how-to-play" && (
           <>
             <Rules />
-            <h2>How to narrow the year</h2>
+            <h2>How to connect the clues</h2>
             <p>
-              If a film has been released, its release year is still possible.
-              If a prize is still ahead, exclude the prize year itself. Use the
-              year assigned to an award, even when its ceremony was held later.
-              For Best Picture films, use the release year listed in the awards
-              table.
+              If one clue describes a film release and another names a World Cup
+              winner, find the year both happened. A film release and an award
+              win can happen in different years. Look for the event the clue
+              names.
             </p>
             <p>
-              Try a guess near the middle of the remaining interval. An extra
-              clue costs less than a miss, so a category you know well may save
-              points.
+              An extra clue costs less than a miss, so a category you know well
+              may save points.
             </p>
           </>
         )}
@@ -53,8 +56,17 @@ export default async function Public({ params }: Props) {
             <p>The archive is temporarily offline.</p>
           ) : data.length ? (
             data.map((x) => (
-              <p key={x.date}>
-                {x.date} · <a href={"/history/" + x.year}>Explore {x.year}</a>
+              <p className="archive-row" key={x.date}>
+                <time dateTime={x.date}>
+                  {new Date(x.date + "T12:00:00Z").toLocaleDateString("en-US", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    timeZone: "UTC",
+                  })}
+                </time>
+                <span className="rule" aria-hidden="true" />
+                <a href={"/history/" + x.year}>Explore {x.year}</a>
               </p>
             ))
           ) : (
@@ -64,16 +76,21 @@ export default async function Public({ params }: Props) {
           ))}
         {slug === "about" && (
           <>
-            <h2>You know what happened. But when?</h2>
+            <h2>Eight clues. One year.</h2>
             <p>
-              Whenly is a daily history deduction game. A film, a scientific
-              discovery and a football final can each give you a different
-              boundary. Find the year where those boundaries meet.
+              Whenly is a daily history puzzle. A film premiere, a discovery and
+              a football final can all point to the same year. You get five
+              guesses to find it.
             </p>
             <p>
-              We check the possible years for each puzzle before scheduling it.
-              You can inspect the references after playing, or flag a clue while
-              you play.
+              Everyone plays the same puzzle each day. For another round, choose
+              an era in <a href="/practice">Practice</a>. Your daily streak
+              stays the same.
+            </p>
+            <p>
+              We check the year of each clue before scheduling a puzzle. Browse
+              the <a href="/archive">archive</a> for sources from past puzzles,
+              or report a clue during play.
             </p>
           </>
         )}

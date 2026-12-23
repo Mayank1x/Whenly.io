@@ -1,4 +1,5 @@
 export default {
+  ...(process.env.WHENLY_STANDALONE === "1" ? { output: "standalone" } : {}),
   devIndicators: false,
   poweredByHeader: false,
   async rewrites() {

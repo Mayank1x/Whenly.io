@@ -8,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
 from sqlalchemy.exc import SQLAlchemyError
 from game import *
-from content import schedule
+from content import schedule, practice_editions
 
 
 def maintain():
@@ -284,26 +284,43 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     existing = db.query(Attempt).filter_by(user=u.id, request=body.key).first()
     if existing:
         return response(db, existing, t)
-    options = [
-        p.id
-        for p in db.query(Puzzle).filter(
-            Puzzle.pool == "practice",
-            Puzzle.verified,
-            Puzzle.year.between(body.low, min(body.high, t.year - 1)),
-        )
-    ]
+    options = defaultdict(list)
+    for pid, year in db.query(Puzzle.id, Puzzle.year).filter(
+        Puzzle.pool == "practice",
+        Puzzle.verified,
+        Puzzle.year.between(body.low, min(body.high, t.year)),
+    ):
+        options[year].append(pid)
     check(options, "No published practice puzzles in this range yet.", 422)
+    # Choose a year first so extra editions don't bias the year distribution.
     recent = (
-        db.query(Attempt.puzzle)
-        .filter_by(mode="practice", user=u.id)
+        db.query(Puzzle.year)
+        .join(Attempt, Attempt.puzzle == Puzzle.id)
+        .filter(Attempt.mode == "practice", Attempt.user == u.id)
         .order_by(Attempt.started.desc())
         .limit(20)
     )
     for (prev,) in recent:
-        if len(options) > 1 and prev in options:
-            options.remove(prev)
+        if len(options) > 1:
+            options.pop(prev, None)
+    year = secrets.choice(list(options))
+    editions = practice_editions(db, year, options[year])
+    played = (
+        db.query(Attempt.puzzle)
+        .filter(
+            Attempt.user == u.id,
+            Attempt.mode == "practice",
+            Attempt.puzzle.in_(editions),
+        )
+        .order_by(Attempt.started.desc())
+    )
+    for (pid,) in played:
+        if len(editions) == 1:
+            break
+        if pid in editions:
+            editions.remove(pid)
     return response(
-        db, start(db, u, secrets.choice(options), "practice", t, body.key), t
+        db, start(db, u, secrets.choice(editions), "practice", t, body.key), t
     )
 
 

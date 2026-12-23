@@ -1,6 +1,18 @@
 # Content review and administration
 
-The seed has 785 entries derived from historical reference tables and 22 separately sourced milestones. Each JSON record includes a URL. The table entries were extracted from actual source rows, filtered for ambiguous repeat matchups and checked structurally. The verified flag on this corpus means supported by a source row or milestone reference. It does not mean every date, transliteration, first-release convention or sentence has had a second human review. Treat this as a sourced starter corpus pending editorial review before public competition. No invented filler or runtime AI is required.
+The 9,360 sourced records include 785 table entries, 22 milestones, 2,880 records in [history.json](../data/history.json), 49 in [incidents.csv](../data/incidents.csv), 5,501 in [annual.csv](../data/annual.csv) and 123 in [highlights.csv](../data/highlights.csv). Each record links to its source. Difficulty 4 and 5 material is reserved for further reading, with an exception for Nobel Peace Prize entries when a year has no easier world event.
+
+The expansion uses the [UNESCO World Heritage List](https://data.unesco.org/explore/dataset/whc001/), [Nobel Prize API](https://api.nobelprize.org/2.1/nobelPrizes?limit=1000) and Wikipedia contributors’ historical articles and tables. The date for a heritage site refers to inscription, not construction. A prize year refers to the assigned award year. The new film tables distinguish US studio releases from general release years. Verify the source terms and attribution before commercial publication.
+
+The verified flag records source matching. The extraction checks table columns or the presence of the expected year in the opening paragraphs of a named reference. These checks do not verify every claim, sentence or release convention. The corpus still needs human editorial review before public competition. The landmark draft file includes rejected candidates. Only exported CSV and JSON files are imported. No runtime AI is required.
+
+Every new round uses eight verified events from its answer year, one per category. Missing categories disqualify the year. Validation rejects mismatched years, secondary facts and text containing the answer year. Relative predicates are supported only for archival validation.
+
+The daily scheduler checks each event subject against previous and scheduled clues for that year and category. It prefers unused subjects, then the least recently used. Difficulty breaks ties and the easiest selected hint opens the round. Practice has three editions per year with different subjects in every category. Each player cycles through the editions independently. The generator saves easy subjects for later rounds of the same year. For older installations, import the new records with `python manage.py import ../data/highlights.csv` from backend. If a year has a hard opening, new practice requests for that year can use three cached introductory editions. Existing attempts and shared links keep their original clues. A retry with the same request key returns the original attempt.
+
+The annual snapshot covers 1900 through 2025. The incidents file adds 24 events from 2026. The current UTC year is playable as soon as all eight categories are covered. Film awards use the year of the ceremony when the clue describes winning the award. [annual.py](../data/annual.py) extracts names and dates from Wikipedia contributors’ category lists and tables, plus the NASA solar and lunar eclipse catalogs by Fred Espenak. The source URLs in the CSV identify each page. Years for songs and novels follow their source categories, which can refer to composition or publication. Event matching is automated and can inherit errors from the source. Review individual clues and source licensing before public release. Use the checked-in CSV for installation. The optional offline builder needs cached source HTML and Beautiful Soup.
+
+For each new calendar year, add three or more distinct subjects per category using events that have already happened. Run `python manage.py coverage` after importing to check the playable hints in every year and category. Run the rotation test, load the new snapshot with expand and validate all editions. Daily scheduling skips years without complete coverage.
 
 The table sources are Wikipedia contributors’ lists of Indian presidents, UN members, Wimbledon gentlemen’s singles champions, FIFA World Cup finals, Best Picture films, Eurovision winners, Turing Award recipients, Miss Universe titleholders and Nobel laureates in Literature, Physics and Economic Sciences. Source links stay attached to records. See each article’s history for contributors and revisions. The extraction uses names, years and relationships with separately written templates. Observe [Wikimedia reuse terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) for applicable material. Examples of milestone references include [CERN](https://home.cern/science/computing/the-birth-of-the-web/short-history-web/) and [Apple](https://www.apple.com/newsroom/2007/06/28iPhone-Premieres-This-Friday-Night-at-Apple-Retail-Stores/).
 
@@ -10,7 +22,7 @@ Use the checked-in JSON for setup. The offline extraction scripts document the o
 
 Use UTF-8 JSON arrays or CSV with headers. See [milestones](../data/milestones.json). Required fields are id, category, subject, event, year, source, region and notes. Use a stable new id for each version. Supply pre, post and exact wording as appropriate. Set difficulty from 1 to 5, precision to year, and verified to false until checked. Only verified facts enter generation. For an office or period, set inclusive start and end years for which the condition holds on December 31 and put the active statement in post. Leave end blank for an ongoing period. Numeric category order is World Events, Technology, Sports, Movies, Music, Science, Economy and Pop Culture, starting at zero.
 
-The engine computes sets of feasible years. Pre excludes the event year, post includes it, between includes the first and excludes the second milestone, exact uses one year and active includes each year-end within the interval. Prize years use the year assigned by the prize body. Best Picture uses the film release year in the awards table. The first clue must leave multiple options. An exact event can anchor the intersection of all eight categories. Review the clues for phrasing and recognisability as well as set arithmetic. Early technology, music and economics need more varied coverage. The generator cannot determine whether a natural-language assertion or source is trustworthy.
+Prize years use the year assigned by the prize body. Best Picture uses the film release year in the awards table. Review event dates, phrasing and recognisability against each source before publishing.
 
 ## Operator commands
 
@@ -19,9 +31,10 @@ Run in backend with a private database role. There is no public admin route.
 | Command following python manage.py | Effect |
 |---|---|
 | init | Load bundled data, achievement definitions and schedule |
+| expand | Import history and incident files. Convert today's legacy clues in place and replace legacy future, practice and reserve puzzles in a transaction. Past daily puzzles and old challenge links remain available. |
 | import path.csv or import path.json | Validate records and insert or update unused facts in a transaction |
 | review | List unverified entries. Reimport reviewed versions with verified true |
-| coverage | Count each category by historical era and report gaps |
+| coverage | Check for three distinct playable hints per category for each year through the current UTC year |
 | validate | Check facts and report candidate counts, errors, difficulty and uniqueness per active puzzle |
 | schedule 35 | Extend the UTC schedule and replenish the reserve |
 | preview 3 | Print the next three puzzles including private solutions. Restrict logs |
@@ -29,4 +42,4 @@ Run in backend with a private database role. There is no public admin route.
 | replace YYYY-MM-DD | Swap a future puzzle for a validated reserve |
 | retire FACT_ID | Withdraw a bad version and regenerate affected upcoming puzzles. Wait for a live puzzle to close first |
 
-Import a correction under a new ID and retire the old version. Neither the CLI nor the scheduler edits a published clue in place. Do not run the original init again after retiring bundled content. Keep anonymised notes on corrections. Year summaries are available only for closed puzzles and are deliberately excluded from search indexing until longer original articles exist.
+Import a correction under a new ID and retire the old version. Only the one-time legacy conversion in expand edits today's published clues in place. Do not run the original init again after retiring bundled content. Keep anonymised notes on corrections. Year summaries are available only for closed puzzles and are deliberately excluded from search indexing until longer original articles exist.

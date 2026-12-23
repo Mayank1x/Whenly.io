@@ -70,12 +70,24 @@ def ingest(db, path):
     db.flush()
 
 
+# Explicit, strict offsets keep the reference year out of the answer set.
+WINDOWS = {
+    "after10": (1, 10),
+    "before10": (-10, -1),
+    "after6": (1, 6),
+    "before6": (-6, -1),
+}
+
+
 def candidates(kind, a, b, years):
+    if kind in WINDOWS:
+        low, high = WINDOWS[kind]
+        return {year for year in years if low <= year - a.year <= high}
     if kind == "active":
         return {y for y in years if a.start and a.start <= y <= (a.end or 9999)}
     if kind == "between":
         return {y for y in years if a.year <= y < b.year}
-    if kind == "exact":
+    if kind in ("exact", "incident"):
         return {a.year} & years
     if kind == "post":
         return {y for y in years if a.year <= y}
@@ -85,12 +97,18 @@ def candidates(kind, a, b, years):
 
 
 def render(kind, a, b):
+    if kind == "incident":
+        return incident_text(a)
+    if kind in WINDOWS:
+        lo, hi = WINDOWS[kind]
+        direction = "later" if lo > 0 else "earlier"
+        return f"{a.year} — {a.event.rstrip('.')}. Think 1 to {max(abs(lo),abs(hi))} years {direction}."
     if kind == "between":
         return a.post + " " + b.pre
     return a.post if kind == "active" else getattr(a, kind)
 
 
-def validate(p, clues, facts, maximum):
+def validate(p, clues, facts, maximum, *, archive=False):
     years = set(range(1900, maximum + 1))
     left = years.copy()
     errors = []
@@ -107,6 +125,10 @@ def validate(p, clues, facts, maximum):
         if not a or (c.predicate == "between" and not b):
             errors.append("Missing fact")
             continue
+        if not archive and (
+            c.predicate != "incident" or c.second is not None or a.year != p.year
+        ):
+            errors.append("Expected one event from the puzzle year")
         for f in [a, b] if b else [a]:
             if f.id in seen:
                 errors.append("Duplicate " + f.id)
@@ -133,7 +155,7 @@ def validate(p, clues, facts, maximum):
         if p.year not in left:
             errors.append("Contradiction")
         counts.append(len(left))
-    if not counts or counts[0] < 2:
+    if archive and counts and counts[0] < 2 and clues[0].predicate != "incident":
         errors.append("Opening giveaway")
     if left != {p.year}:
         errors.append("Not uniquely solvable")
@@ -145,92 +167,115 @@ def validate(p, clues, facts, maximum):
     )
 
 
-def generate(facts, y, key, maximum, pool):
+def incident_text(f):
+    # Older table records are noun phrases. Turn them into standalone events.
+    kind = f.id.split("-")[0]
+    templates = {
+        "Cinema": "The film {0} is released",
+        "Computing": "{0} receives the Turing Award",
+        "Economics": "{0} wins the prize in Economic Sciences",
+        "Literature": "{0} wins the Nobel Prize in Literature",
+        "Physics": "{0} wins the Nobel Prize in Physics",
+        "India": "{0} becomes president of India",
+        "UN": "{0} joins the United Nations",
+        "Pageant": "{0} is crowned Miss Universe",
+        "Song": "{0} wins the Eurovision Song Contest",
+    }
+    if kind == "Laureate" and f.category == 0:
+        return f.subject + " wins the Nobel Peace Prize."
+    if kind in templates:
+        return templates[kind].format(f.subject) + "."
+    if kind == "Football":
+        return f.subject + " wins the men's football World Cup."
+    if kind == "Tennis":
+        return f.subject + " wins the Wimbledon men's singles title."
+    return f.event.rstrip(".") + "."
+
+
+def event_key(f):
+    subject = f.subject.casefold()
+    if f.id.startswith("Football-") or "football world cup" in f.event.casefold():
+        subject = "men's football world cup"
+    if f.category == 2 and "summer olympics" in f.event.casefold():
+        subject = "summer olympics"
+    return (f.year, f.category, re.sub(r"[^\w]", "", subject))
+
+
+def generate(facts, y, key, maximum, pool, last_used=None):
+    if not 1900 <= y <= maximum:
+        return
     rng = random.Random(SEED + key)
-    p = Puzzle(id=uid(), year=y, pool=pool, verified=True)
-    choices = {}
-    facts = {key: f for key, f in facts.items() if f.year <= maximum}
-    for k in range(8):
-        group = [f for f in facts.values() if f.category == k and str(y) not in f.event]
-        exact = [f for f in group if f.year == y and f.exact]
-        earlier = [f for f in group if f.year <= y and f.post and not f.start]
-        later = [f for f in group if f.year > y and f.pre and not f.start]
-        active = [
-            f
-            for f in group
-            if f.start and f.post and f.start <= y <= (f.end or maximum)
-        ]
-        pairs = [
-            (a, b)
-            for a in group
-            for b in group
-            if not a.start
-            and not b.start
-            and a.post
-            and b.pre
-            and a.difficulty == b.difficulty == 1
-            and a.year <= y < b.year
-            and 4 <= b.year - a.year <= 18
-        ]
-        if pairs:
-            a, b = rng.choice(pairs)
-            choices[k] = ("between", a, b)
-        elif active:
-            choices[k] = ("active", rng.choice(active), None)
-        elif earlier and later:
-            pairs = [
-                (a, b)
-                for a in earlier
-                for b in later
-                if 4 <= b.year - a.year <= 13 and a.subject != b.subject
-            ]
-            if pairs:
-                a, b = rng.choice(pairs)
-                choices[k] = ("between", a, b)
-            else:
-                choices[k] = ("post", max(earlier, key=lambda f: f.year), None)
-        elif earlier:
-            choices[k] = ("post", max(earlier, key=lambda f: f.year), None)
-        elif later:
-            choices[k] = ("pre", min(later, key=lambda f: f.year), None)
-        elif exact:
-            choices[k] = ("exact", rng.choice(exact), None)
-        else:
-            return
-
-    def span(k):
-        return len(candidates(*choices[k], set(range(1900, maximum + 1))))
-
-    opening = [k for k in (1, 3, 2, 0, 4, 7, 5, 6) if 3 <= span(k) <= 24]
-    if not opening:
+    groups = [[] for _ in range(8)]
+    for f in facts.values():
+        if f.year != y or not f.verified or not f.source:
+            continue
+        # Use sourced Peace Prize recipients only when no easier world event exists.
+        if f.difficulty >= 4 and not (f.category == 0 and f.id.startswith("Laureate-")):
+            continue
+        if str(y) not in incident_text(f):
+            groups[f.category].append(f)
+    if not all(groups):
         return
-    easy = [k for k in opening if choices[k][1].difficulty == 1]
-    free = rng.choice(easy or opening[:3])
-    anchors = [
-        f
-        for f in facts.values()
-        if f.category != free and f.year == y and f.exact and str(y) not in f.exact
-    ]
-    if not anchors:
-        return
-    anchor = rng.choice(anchors)
-    choices[anchor.category] = ("exact", anchor, None)
-    keys = [k for k in choices if k not in (free, anchor.category)]
-    rng.shuffle(keys)
-    clues = []
-    for i, k in enumerate([free] + keys + [anchor.category]):
-        kind, a, b = choices[k]
-        clues.append(
-            Clue(
-                puzzle=p.id,
-                category=k,
-                position=i,
-                predicate=kind,
-                first=a.id,
-                second=b.id if b else None,
-                body=render(kind, a, b),
-            )
+    last_used = last_used or {}
+
+    def priority(f):
+        return (
+            last_used.get(event_key(f), -1),
+            f.difficulty,
+            0 if f.id.startswith("Focus-") else 1,
         )
+
+    for group in groups:
+        rng.shuffle(group)
+        group.sort(key=priority)
+    selected = [group[0] for group in groups]
+    rng.shuffle(selected)
+    selected.sort(key=lambda f: f.difficulty)
+    # Save easy subjects for later editions of the year. When two categories
+    # have easy clues, spend the one with more easy alternatives first.
+    unused = [
+        {
+            event_key(f)
+            for f in group
+            if f.difficulty == 1 and event_key(f) not in last_used
+        }
+        for group in groups
+    ]
+    remaining = max(0, 2 - sum(k[0] == y for k in last_used) // 8)
+    budget = max(1, sum(map(len, unused)) - remaining)
+    selected.sort(key=lambda f: (f.difficulty, -len(unused[f.category])))
+    for i, f in enumerate(selected):
+        if f.difficulty != 1:
+            continue
+        if budget:
+            budget -= 1
+            continue
+        alternative = next(
+            (
+                x
+                for x in groups[f.category]
+                if x.difficulty > 1
+                and event_key(x) not in last_used
+                and event_key(x) not in unused[f.category]
+            ),
+            None,
+        )
+        if alternative:
+            selected[i] = alternative
+    selected.sort(key=lambda f: f.difficulty)
+    p = Puzzle(id=uid(), year=y, pool=pool, verified=True)
+    clues = [
+        Clue(
+            puzzle=p.id,
+            category=f.category,
+            position=i,
+            predicate="incident",
+            first=f.id,
+            second=None,
+            body=incident_text(f),
+        )
+        for i, f in enumerate(selected)
+    ]
     if not validate(p, clues, facts, maximum)["errors"]:
         return p, clues
 
@@ -248,33 +293,158 @@ def catalog(db):
     return {x.id: x for x in db.query(Fact).filter_by(verified=True).order_by(Fact.id)}
 
 
-def inspect_puzzle(db, p, facts, maximum):
+def inspect_puzzle(db, p, facts, maximum, *, archive=False):
     return validate(
         p,
         db.query(Clue).filter_by(puzzle=p.id).order_by(Clue.position).all(),
         facts,
         maximum,
+        archive=archive,
     )
+
+
+def refresh_unpublished(db, *, include_today=False):
+    """Rebuild legacy pools and future dates. Keep existing links and attempts."""
+    db.execute(text("select pg_advisory_xact_lock(871004)"))
+    today = now().date()
+    facts = catalog(db)
+    changed = 0
+    horizon = 35
+    legacy = (
+        db.query(Puzzle)
+        .join(Clue)
+        .filter(Clue.predicate != "incident")
+        .distinct()
+        .all()
+    )
+    for old in legacy:
+        d = db.query(Daily).filter_by(id=old.id).first()
+        if d and d.date == today and include_today:
+            item = generate(facts, old.year, str(today), today.year, "daily")
+            if not item:
+                raise ValueError("Insufficient events for today's puzzle")
+            by_category = {c.category: c for c in item[1]}
+            existing = (
+                db.query(Clue).filter_by(puzzle=old.id).order_by(Clue.position).all()
+            )
+            for c in existing:
+                new = by_category[c.category]
+                c.predicate, c.first, c.second, c.body = (
+                    new.predicate,
+                    new.first,
+                    None,
+                    new.body,
+                )
+            if validate(old, existing, facts, today.year)["errors"]:
+                raise ValueError("Invalid daily conversion")
+        elif d and d.date > today:
+            horizon = max(horizon, (d.date - today).days + 1)
+            db.delete(d)
+            old.pool = "retired"
+        elif not d and old.pool in ("practice", "reserve"):
+            old.pool = "retired"
+        else:
+            continue
+        changed += 1
+    db.flush()
+    schedule(db, horizon)
+    return changed
+
+
+def practice_editions(db, year, originals):
+    """Cache an easier set only for a requested year with a hard opener.
+
+    The original puzzles remain playable through their attempt and challenge IDs.
+    """
+    hard = (
+        db.query(Clue.id)
+        .join(Fact, Fact.id == Clue.first)
+        .filter(Clue.puzzle.in_(originals), Clue.position == 0, Fact.difficulty > 1)
+        .first()
+    )
+    if not hard:
+        return originals
+    db.execute(text("select pg_advisory_xact_lock(871005, :year)"), {"year": year})
+    existing = [
+        p.id for p in db.query(Puzzle).filter_by(year=year, pool="intro", verified=True)
+    ]
+    if len(existing) == 3:
+        return existing
+    facts = {
+        f.id: f
+        for f in db.query(Fact).filter_by(year=year, verified=True).order_by(Fact.id)
+    }
+    planned = []
+    used = {}
+    for index in range(3):
+        item = generate(facts, year, f"practice{year}-{index}", year, "intro", used)
+        if not item or facts[item[1][0].first].difficulty != 1:
+            return originals
+        for clue in item[1]:
+            key = event_key(facts[clue.first])
+            if key in used:
+                return originals
+            used[key] = index
+        planned.append(item)
+    return [persist(db, item).id for item in planned]
 
 
 def schedule(db, days=35):
     db.execute(text("select pg_advisory_xact_lock(871004)"))
     facts = catalog(db)
     today = now().date()
-    maximum = today.year - 1
-    for pool, size in [("reserve", 8), ("practice", 110)]:
-        existing = {p.year for p in db.query(Puzzle).filter_by(pool=pool)}
-        years = list(range(1900, maximum + 1))
-        random.Random(SEED + pool).shuffle(years)
-        for y in years:
-            if len(existing) >= size:
+    maximum = today.year
+    by_year = {}
+    for f in facts.values():
+        by_year.setdefault(f.year, {})[f.id] = f
+    # Every playable year has three shareable practice editions.
+    practice = {}
+    for y, pid, fid in (
+        db.query(Puzzle.year, Puzzle.id, Clue.first)
+        .join(Clue, Clue.puzzle == Puzzle.id)
+        .filter(Puzzle.pool == "practice")
+    ):
+        practice.setdefault(y, {}).setdefault(pid, []).append(fid)
+    for y in range(1900, maximum + 1):
+        editions = practice.get(y, {})
+        used = {
+            event_key(facts[fid]): 0
+            for ids in editions.values()
+            for fid in ids
+            if fid in facts
+        }
+        for i in range(len(editions), 3):
+            item = generate(
+                by_year.get(y, {}), y, f"practice{y}-{i}", maximum, "practice", used
+            )
+            if not item or any(event_key(facts[c.first]) in used for c in item[1]):
                 break
-            if y in existing:
-                continue
-            item = generate(facts, y, pool + str(y), maximum, pool)
+            persist(db, item)
+            for c in item[1]:
+                used[event_key(facts[c.first])] = i + 1
+    reserve = {p.year for p in db.query(Puzzle).filter_by(pool="reserve")}
+    years = list(range(1900, maximum + 1))
+    random.Random(SEED + "reserve").shuffle(years)
+    for y in years:
+        if len(reserve) >= 8:
+            break
+        if y not in reserve:
+            item = generate(
+                by_year.get(y, {}), y, "reserve" + str(y), maximum, "reserve"
+            )
             if item:
                 persist(db, item)
-                existing.add(y)
+                reserve.add(y)
+    # Include published and already scheduled rounds, even when filling a gap.
+    last_used = {}
+    for day, fid in (
+        db.query(Daily.date, Clue.first)
+        .join(Clue, Clue.puzzle == Daily.id)
+        .filter(Clue.predicate == "incident")
+        .order_by(Daily.date)
+    ):
+        if fid in facts:
+            last_used[event_key(facts[fid])] = day.toordinal()
     recent = [
         r[0]
         for r in db.query(Puzzle.year)
@@ -289,13 +459,15 @@ def schedule(db, days=35):
         if existing:
             recent.append(db.get(Puzzle, existing.id).year)
             continue
-        years = list(range(1900, d.year))
+        years = list(range(1900, d.year + 1))
         rng = random.Random(SEED + str(d))
         rng.shuffle(years)
         years.sort(key=lambda y: y in recent[-30:])
         for y in years:
             try:
-                item = generate(facts, y, str(d), d.year - 1, "daily")
+                item = generate(
+                    by_year.get(y, {}), y, str(d), d.year, "daily", last_used
+                )
             except (TypeError, ValueError, AttributeError):
                 import logging
 
@@ -304,13 +476,15 @@ def schedule(db, days=35):
                 continue
             if item:
                 p = persist(db, item)
+                for c in item[1]:
+                    last_used[event_key(facts[c.first])] = d.toordinal()
                 break
         else:
             p = next(
                 (
                     x
                     for x in db.query(Puzzle).filter_by(pool="reserve")
-                    if not inspect_puzzle(db, x, facts, d.year - 1)["errors"]
+                    if not inspect_puzzle(db, x, facts, d.year)["errors"]
                 ),
                 None,
             )

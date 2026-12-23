@@ -1,0 +1,15 @@
+{$WHENLY_DOMAIN} {
+  encode zstd gzip
+  header {
+    -Server
+    X-Content-Type-Options nosniff
+    Referrer-Policy strict-origin-when-cross-origin
+    X-Frame-Options DENY
+  }
+  handle /api/v1/* {
+    reverse_proxy api:8317
+  }
+  handle {
+    reverse_proxy web:3217
+  }
+}

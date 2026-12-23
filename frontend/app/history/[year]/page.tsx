@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { origin } from "../../site";
 import type { Fact } from "../../game";
 import { Ad } from "../../optional";
+import { TimeCapsule } from "../../capsule";
 export const metadata = { robots: { index: false } };
 export default async function History({
   params,
@@ -17,13 +18,9 @@ export default async function History({
   const list: Fact[] = await r.json();
   return (
     <main>
-      <article className="panel">
+      <article className="panel capsule">
         <h1 className="heading">What happened in {year}?</h1>
-        {list.map((x) => (
-          <p key={x.event}>
-            <a href={x.url}>{x.event}</a>
-          </p>
-        ))}
+        <TimeCapsule facts={list} />
         <a href="/archive">Back to archive</a>
       </article>
       <Ad />

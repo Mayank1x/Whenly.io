@@ -2,6 +2,8 @@
 import { useEffect, useState, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  Volume2,
+  VolumeX,
   Globe2,
   Cpu,
   Trophy,
@@ -10,9 +12,8 @@ import {
   Atom,
   ChartNoAxesCombined,
   Radio,
-  Star,
-  Heart,
   CalendarDays,
+  CircleHelp,
   ArrowRight,
   ArrowDown,
   ArrowUp,
@@ -21,9 +22,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { api, Modal } from "./ui";
-import { track } from "./optional";
-import { Skyline } from "./skyline";
+import { api, Modal, Rules } from "./ui";
+import { track, Ad } from "./optional";
 import { Result, Practice } from "./extras";
 const names = [
   "World Events",
@@ -63,27 +63,25 @@ export type GameData = {
     duration: number;
     streak: number;
     percentile: number | null;
-    summary: Fact[];
     global: Record<string, string | number>;
   };
   opponent?: number;
 };
-export type Fact = { event: string; url: string };
+export type Fact = { event: string; url: string; category?: string };
 export function Counter({ value }: { value: string }) {
   const reduced = useReducedMotion();
   return (
     <div className="scene">
-      <Skyline />
       <div
         className="counter"
         aria-label={value === "????" ? "Mystery year" : value}
       >
         {[...value].map((v, i) => (
           <motion.div
-            key={i + value}
+            key={i + v}
             initial={reduced ? false : { rotateX: 75 }}
             animate={{ rotateX: 0 }}
-            transition={{ duration: 0.21, delay: i * 0.045 }}
+            transition={{ duration: 0.2, delay: i * 0.032, ease: "easeOut" }}
           >
             {v}
           </motion.div>
@@ -104,12 +102,47 @@ export default function Game({
     [error, E] = useState(""),
     [year, Y] = useState(""),
     [index, I] = useState(0),
+    [help, showHelp] = useState(false),
     [report, R] = useState(""),
     [choose, C] = useState(practice);
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  useEffect(() => {
+    try {
+      setSound(localStorage.getItem("whenly-sound") === "on");
+    } catch {}
+    return () => {
+      void audio.current?.close();
+      audio.current = null;
+    };
+  }, []);
+  function prepareAudio() {
+    try {
+      const ctx = (audio.current ??= new AudioContext());
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    } catch {}
+  }
+  function chime(notes: number[]) {
+    const ctx = audio.current;
+    if (!ctx || ctx.state === "closed") return;
+    notes.forEach((frequency, i) => {
+      const tone = ctx.createOscillator(),
+        gain = ctx.createGain();
+      const t = ctx.currentTime + i * 0.1;
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      tone.connect(gain).connect(ctx.destination);
+      tone.start(t);
+      tone.stop(t + 0.35);
+    });
+  }
   const lock = useRef(false),
     input = useRef<HTMLInputElement>(null);
   async function run(path: string, body?: object, silent = false) {
     if (lock.current) return;
+    if (sound && !silent && /\/(guess|clue)$/.test(path)) prepareAudio();
     lock.current = true;
     if (!silent) {
       B(true);
@@ -126,32 +159,60 @@ export default function Game({
           );
         if (path === "practice") track("practice");
         if (path.startsWith("challenges/")) track("challenge_accepted");
-        if (path.endsWith("/clue") && g && data.clues.length > g.clues.length)
+        if (path.endsWith("/clue") && g && data.clues.length > g.clues.length) {
           track("clue");
+          if (sound) chime([523, 659]);
+        }
         if (
           path.endsWith("/guess") &&
           g &&
           data.guesses.length > g.guesses.length
         ) {
           track("guess");
+          if (sound)
+            chime(
+              data.result
+                ? data.score
+                  ? [523, 659, 784, 1047]
+                  : [330, 262, 196]
+                : data.guesses.at(-1)?.hint === "Earlier"
+                  ? [494, 370]
+                  : [370, 494],
+            );
           if (data.result) track(data.score ? "completed" : "failed");
         }
       }
-      if (practice) sessionStorage.practice = data.id;
-      if (
-        !silent ||
-        data.id !== g?.id ||
-        data.clues.length !== g.clues.length
-      ) {
-        I(data.clues.length - 1);
-        if (!path.endsWith("/clue")) Y("");
+      if (practice) {
+        try {
+          sessionStorage.sameYearPractice = data.id;
+        } catch {
+          /* Progress still lives on the server. */
+        }
       }
+      if (data.id !== g?.id || data.clues.length !== g.clues.length) {
+        I(data.clues.length - 1);
+      }
+      if (data.id !== g?.id || (!silent && path.endsWith("/guess"))) Y("");
       G((prev) => ({
         ...data,
         opponent:
           data.opponent ?? (prev?.id === data.id ? prev.opponent : undefined),
       }));
       C(false);
+      if (
+        !silent &&
+        (path.endsWith("/clue") ||
+          (path.endsWith("/guess") && data.result) ||
+          path === "practice")
+      ) {
+        requestAnimationFrame(() => {
+          const block = document.querySelector(
+            data.result ? ".panorama" : ".paper",
+          );
+          if (block && block.getBoundingClientRect().top < 0)
+            block.scrollIntoView({ block: "start" });
+        });
+      }
       if (!silent && !data.result && path.endsWith("guess"))
         input.current?.focus();
     } catch (e) {
@@ -172,8 +233,12 @@ export default function Game({
     if (ran.current) return;
     ran.current = true;
     if (!practice) void start();
-    else if (sessionStorage.practice)
-      void run("games/" + sessionStorage.practice);
+    else {
+      try {
+        const saved = sessionStorage.sameYearPractice;
+        if (saved) void run("games/" + saved);
+      } catch {}
+    }
   }, []);
   useEffect(() => {
     if (!g || choose) return;
@@ -199,25 +264,27 @@ export default function Game({
   }, [g, choose]);
   const warning = error && (
     <div role="alert">
-      {error}{" "}
-      <button
-        onClick={() => (g ? location.reload() : practice ? C(true) : start())}
-      >
-        Refresh
-      </button>
+      {error} <button onClick={() => location.reload()}>Refresh</button>
     </div>
   );
   if (choose)
     return (
-      <main>
-        <Practice busy={busy} play={(range) => run("practice", range)} />
-        {warning}
+      <main className="play choose">
+        <div className="desk">
+          <Practice busy={busy} play={(range) => run("practice", range)} />
+          {warning}
+          <Ad placement="below" />
+          <Ad placement="rail" />
+        </div>
       </main>
     );
   if (!g)
     return (
-      <main role="status">
-        <Counter value="????" />
+      <main role="status" className="play">
+        <div className="panorama">
+          <h1>Whenly</h1>
+          <Counter value="????" />
+        </div>
         {warning || "Opening the puzzle…"}
       </main>
     );
@@ -241,54 +308,35 @@ export default function Game({
     void run("games/" + g.id + "/guess", { year: n });
   }
   return (
-    <main>
-      <div className="row meta">
-        <div className="flex items-center gap-2">
-          <CalendarDays />
-          <h1>
-            {g.mode === "daily"
-              ? "Daily #" + g.number
-              : g.mode === "practice"
-                ? "Practice"
-                : "Challenge"}
-          </h1>
+    <main className="play">
+      <div className="panorama">
+        <h1>
+          {g.mode === "daily"
+            ? "Daily puzzle #" + g.number
+            : g.mode === "practice"
+              ? "Practice"
+              : "Challenge"}
           <span>{date}</span>
-        </div>
-        <div className="flex items-center">
-          <b key={g.score} aria-live="polite">
-            <Star fill="currentColor" />
-            {g.score.toLocaleString("en-US")} <small>pts</small>
-          </b>
-          <div
-            className="hearts"
-            role="img"
-            aria-label={5 - g.guesses.length + " guesses left"}
-          >
-            {Array.from({ length: 5 }, (_, i) => (
-              <Heart
-                key={i}
-                fill="currentColor"
-                opacity={i < 5 - g.guesses.length ? 1 : 0.18}
-              />
-            ))}
+        </h1>
+        <div className="meta">
+          <div className="points">
+            <small>{result ? "Final score" : "Score"}</small>
+            <b key={g.score} aria-live="polite">
+              {g.score.toLocaleString("en-US")}
+            </b>
+          </div>
+          <Counter value={String(result?.year || last?.year || "????")} />
+          <div className="attempts">
+            <small>{result ? "Guesses used" : "Guesses left"}</small>
+            <b>
+              {result ? g.guesses.length : 5 - g.guesses.length}
+              <span> / 5</span>
+            </b>
           </div>
         </div>
-      </div>
-      {g.opponent !== undefined && (
-        <p className="text-center">Your friend scored {g.opponent} points.</p>
-      )}
-      <Counter value={String(result?.year || last?.year || "????")} />
-      {result ? (
-        <Result
-          g={g}
-          again={() => {
-            sessionStorage.removeItem("practice");
-            C(true);
-            G(undefined);
-          }}
-        />
-      ) : (
-        <>
+        {result ? (
+          <div className="rule" aria-hidden="true" />
+        ) : (
           <div
             className="range"
             aria-label={"Possible years from " + g.low + " to " + g.high}
@@ -304,108 +352,194 @@ export default function Game({
             </div>
             <span>{g.high}</span>
           </div>
-          <section className="paper" aria-live="polite">
-            <div className="row">
-              <strong>
-                <Icon />
-                {names[clue.category]}
-              </strong>
-              <div className="flex items-center gap-2">
-                {g.clues.length > 1 && (
-                  <button
-                    aria-label="Previous clue"
-                    onClick={() =>
-                      I((index + g.clues.length - 1) % g.clues.length)
-                    }
-                  >
-                    <ChevronLeft />
-                  </button>
-                )}
-                Clue {index + 1} / 8
-                {g.clues.length > 1 && (
-                  <button
-                    aria-label="Next clue"
-                    onClick={() => I((index + 1) % g.clues.length)}
-                  >
-                    <ChevronRight />
-                  </button>
+        )}
+      </div>
+      <div className="desk">
+        {g.opponent !== undefined && (
+          <p className="text-center">Your friend scored {g.opponent} points.</p>
+        )}
+        {result ? (
+          <Result
+            g={g}
+            again={() => {
+              try {
+                sessionStorage.removeItem("sameYearPractice");
+              } catch {}
+              C(true);
+              G(undefined);
+            }}
+          />
+        ) : (
+          <>
+            <section className="paper">
+              <div className="excerpt">
+                <div className="row">
+                  <strong>
+                    <Icon aria-hidden="true" />
+                    {names[clue.category]}
+                  </strong>
+                  <div className="clue-count">
+                    {g.clues.length > 1 && (
+                      <button
+                        aria-label="Previous clue"
+                        onClick={() =>
+                          I((index + g.clues.length - 1) % g.clues.length)
+                        }
+                      >
+                        <ChevronLeft />
+                      </button>
+                    )}
+                    Clue {index + 1} of {g.clues.length}
+                    {g.clues.length > 1 && (
+                      <button
+                        aria-label="Next clue"
+                        onClick={() => I((index + 1) % g.clues.length)}
+                      >
+                        <ChevronRight />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p aria-live="polite">
+                  <span className="clue-reveal" key={clue.category}>
+                    {clue.text}
+                  </span>
+                </p>
+              </div>
+              <div role="status" className="guess-direction">
+                {last && (
+                  <>
+                    {last.hint === "Earlier" ? <ArrowDown /> : <ArrowUp />}
+                    <strong className="clue-reveal" key={last.year}>
+                      {last.hint}
+                    </strong>{" "}
+                    than {last.year}
+                  </>
                 )}
               </div>
-            </div>
-            <p>{clue.text}</p>
-          </section>
-          <form
-            className="guess"
-            onSubmit={(e) => {
-              e.preventDefault();
-              guess();
-            }}
-          >
-            <input
-              ref={input}
-              aria-label="Guess the year"
-              placeholder="Enter a year"
-              value={year}
-              onChange={(e) => {
-                E("");
-                Y(e.target.value.replace(/\D/g, ""));
-              }}
-              maxLength={4}
-              inputMode="numeric"
-              autoComplete="off"
-            />
-            <button className="primary" disabled={busy}>
-              Guess <ArrowRight />
-            </button>
-          </form>
-          {warning}
-          <div aria-live="polite" className="history">
-            {g.guesses.map((x) => (
-              <span key={x.year}>
-                {x.year} {x.hint === "Earlier" ? <ArrowDown /> : <ArrowUp />}
-                {x.hint}
-              </span>
-            ))}
-          </div>
-          <div className="row mt-6 mb-3">
-            <h2>Clue index</h2>
-            <small>{g.clues.length} of 8 revealed</small>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {names.map((name, k) => {
-              const J = icons[k],
-                pos = g.clues.findIndex((x) => x.category === k);
-              return (
-                <button
-                  className="category"
-                  aria-label={
-                    name + (pos < 0 ? ", unlock for 60 points" : ", revealed")
-                  }
-                  aria-pressed={k === clue.category}
-                  key={name}
-                  disabled={busy}
-                  onClick={() =>
-                    pos >= 0
-                      ? I(pos)
-                      : run("games/" + g.id + "/clue", { category: k })
-                  }
-                >
-                  <J />
-                  {name}
-                  {pos < 0 ? <small>−60</small> : <Check />}
+              <form
+                className="guess"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  guess();
+                }}
+              >
+                <label className="entry">
+                  <CalendarDays />
+                  <input
+                    ref={input}
+                    aria-label="Guess the year"
+                    placeholder="Enter a year"
+                    value={year}
+                    onChange={(e) => {
+                      E("");
+                      Y(e.target.value.replace(/\D/g, ""));
+                    }}
+                    maxLength={4}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
+                </label>
+                <button className="primary" disabled={busy}>
+                  <span>
+                    Guess<span className="long-label"> year</span>
+                  </span>{" "}
+                  <ArrowRight />
                 </button>
-              );
-            })}
-          </div>
-          <div className="row bottom">
-            <small>Each extra clue costs 60 points.</small>
-            <button onClick={() => R(" ")}>
-              <Flag />
-              Report clue
-            </button>
-          </div>
-        </>
-      )}
+              </form>
+              {warning}
+              <div className="history">
+                {g.guesses.slice(0, -1).map((x) => (
+                  <span key={x.year}>
+                    {x.year}{" "}
+                    {x.hint === "Earlier" ? <ArrowDown /> : <ArrowUp />}
+                    {x.hint}
+                  </span>
+                ))}
+              </div>
+            </section>
+            <div className="row index-title">
+              <h2>{g.clues.length === 8 ? "Your clues" : "Clue index"}</h2>
+              <small>{g.clues.length} of 8 revealed</small>
+            </div>
+            <div className="index-grid">
+              {names.map((name, k) => {
+                const J = icons[k],
+                  pos = g.clues.findIndex((x) => x.category === k);
+                return (
+                  <button
+                    className="category"
+                    data-open={pos >= 0}
+                    aria-label={
+                      name + (pos < 0 ? ", reveal for 60 points" : ", revealed")
+                    }
+                    aria-pressed={k === clue.category}
+                    key={name}
+                    disabled={busy}
+                    onClick={() =>
+                      pos >= 0
+                        ? I(pos)
+                        : run("games/" + g.id + "/clue", { category: k })
+                    }
+                  >
+                    <span className="topic-icon">
+                      <J />
+                    </span>
+                    <span className="topic-text">
+                      {name}
+                      <small>
+                        {pos < 0 ? (
+                          <>−60 pts</>
+                        ) : (
+                          <>
+                            <Check />
+                            {k === clue.category ? "Viewing" : "Revealed"}
+                          </>
+                        )}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="row bottom">
+              <button onClick={() => showHelp(true)}>
+                <CircleHelp />
+                How to play
+              </button>
+              <button
+                aria-pressed={sound}
+                aria-label="Sound effects"
+                onClick={() => {
+                  const next = !sound;
+                  setSound(next);
+                  try {
+                    localStorage.setItem("whenly-sound", next ? "on" : "off");
+                  } catch {}
+                  if (next) {
+                    prepareAudio();
+                    chime([523, 784]);
+                  }
+                }}
+              >
+                {sound ? <Volume2 /> : <VolumeX />}{" "}
+                {sound ? "Sound on" : "Sound off"}
+              </button>
+              <button onClick={() => R(" ")}>
+                <Flag />
+                Report clue
+              </button>
+            </div>
+          </>
+        )}
+        {help && (
+          <Modal title="How to play" close={() => showHelp(false)}>
+            <Rules />
+          </Modal>
+        )}
+        {!result && <Ad placement="below" />}
+        <Ad placement="rail" />
+      </div>
       {report && (
         <Modal title={"Report · " + names[clue.category]} close={() => R("")}>
           <form

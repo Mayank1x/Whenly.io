@@ -10,7 +10,10 @@ import {
   Moon,
   Monitor,
   X,
-  Trophy,
+  Menu,
+  Check,
+  Eclipse,
+  Palette,
 } from "lucide-react";
 export async function api(path: string, body?: unknown) {
   const r = await fetch("/api/v1/" + path, {
@@ -68,18 +71,18 @@ export function Modal({
 }
 export function Rules() {
   return (
-    <article>
+    <article className="rules">
       <p>
-        Find the mystery year between 1900 and the last complete calendar year.
-        Everyone gets the same daily puzzle at midnight UTC.
+        Guess a year from 1900 through the current year. Everyone gets the same
+        daily puzzle at midnight UTC.
       </p>
       <p>
-        Read your free clue. Each clue describes the world on December 31 of the
-        mystery year, unless it says something happened that year.
+        All eight clues describe events from the same year. Your first clue is
+        free. Pick another category if you need a hint.
       </p>
       <p>
-        Enter a year. Earlier means try a smaller number, later means try a
-        larger one. You get five guesses.
+        You have five guesses. “Earlier” means go back in time. “Later” means
+        try a more recent year.
       </p>
       <p>
         Start with 1,000 points. Each extra clue costs 60 and each miss costs
@@ -96,74 +99,87 @@ export function Rules() {
 export function Header() {
   const path = usePathname(),
     [modal, set] = useState(""),
-    [theme, T] = useState("system");
-  useEffect(() => T(document.documentElement.dataset.theme || "system"), []);
-  const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
+    [theme, T] = useState("light");
+  useEffect(() => T(document.documentElement.dataset.theme || "light"), []);
+  const sections = ["Daily", "Practice", "Leaderboard"].map((label, i) => {
+    const href = i ? "/" + label.toLowerCase() : "/";
+    return (
+      <a
+        key={href}
+        className="navlink"
+        href={href}
+        aria-current={path === href ? "page" : undefined}
+      >
+        {label}
+      </a>
+    );
+  });
+  const themes = [
+    { id: "light", label: "White", icon: Sun },
+    { id: "parchment", label: "Parchment", icon: Palette },
+    { id: "dark", label: "Evergreen", icon: Moon },
+    { id: "midnight", label: "Midnight", icon: Eclipse },
+    { id: "system", label: "System", icon: Monitor },
+  ];
   return (
     <>
       <header>
-        <nav>
-          <a className="logo" href="/">
-            <img width="29" height="34" src="/icon.svg" alt="" />
-            Whenly
+        <nav aria-label="Main navigation">
+          <a className="logo" href="/" aria-label="Whenly.fun home">
+            <img width="38" height="38" src="/icon.svg" alt="" />
+            <span>
+              Whenly<em>.fun</em>
+            </span>
           </a>
-          {["Daily", "Practice", "Leaderboard"].map((l, i) => {
-            const href = i ? "/" + l.toLowerCase() : "/";
-            return (
-              <a
-                key={l}
-                className="navlink"
-                aria-label={l}
-                href={href}
-                aria-current={path === href ? "page" : undefined}
-              >
-                {i === 2 ? (
-                  <>
-                    <Trophy className="sm:hidden" />
-                    <span className="hidden sm:inline">{l}</span>
-                  </>
-                ) : (
-                  l
-                )}
-              </a>
-            );
-          })}
+          <div className="sections">{sections}</div>
           <div className="tools">
-            {[ChartColumn, CircleHelp, Icon, UserRound].map((I, i) => {
-              const l = [
-                "Statistics",
-                "How to play",
-                "Theme · " + theme,
-                "Profile",
-              ][i];
+            {[ChartColumn, CircleHelp, Palette, UserRound].map((I, i) => {
+              const l = ["Statistics", "How to play", "Appearance", "Profile"][
+                i
+              ];
               return (
-                <button
-                  key={l}
-                  title={l}
-                  aria-label={l}
-                  onClick={() => {
-                    if (i !== 2) return set(l);
-                    let v =
-                      theme === "system"
-                        ? "light"
-                        : theme === "light"
-                          ? "dark"
-                          : "system";
-                    T(v);
-                    document.documentElement.dataset.theme = v;
-                    localStorage.theme = v;
-                  }}
-                >
+                <button key={l} title={l} aria-label={l} onClick={() => set(l)}>
                   <I />
                 </button>
               );
             })}
+            <button
+              className="menu-toggle"
+              onClick={() => set("Menu")}
+              aria-label="Menu"
+            >
+              <Menu />
+            </button>
           </div>
         </nav>
       </header>
       {modal && (
         <Modal title={modal} close={() => set("")}>
-          {modal === "How to play" ? (
+          {modal === "Menu" ? (
+            <div className="mobile-sections">{sections}</div>
+          ) : modal === "Appearance" ? (
+            <div className="themes">
+              {themes.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  data-theme={id}
+                  aria-pressed={theme === id}
+                  onClick={() => {
+                    T(id);
+                    document.documentElement.dataset.theme = id;
+                    try {
+                      localStorage.theme = id;
+                    } catch {}
+                  }}
+                >
+                  <Icon />
+                  {label}
+                  <span className="swatches" />
+                  {theme === id && <Check />}
+                </button>
+              ))}
+            </div>
+          ) : modal === "How to play" ? (
             <Rules />
           ) : (
             <Profile stats={modal === "Statistics"} />

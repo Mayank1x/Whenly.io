@@ -1,0 +1,76 @@
+name: whenly-production
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: whenly
+      POSTGRES_USER: whenly
+      POSTGRES_PASSWORD: ${WHENLY_DB_PASSWORD:?Use a separate URL-safe production password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U whenly -d whenly"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  api:
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      PRODUCTION: "1"
+      APP_URL: https://${WHENLY_DOMAIN:?Specify the public host}
+      DATABASE_URL: postgresql+psycopg://whenly:${WHENLY_DB_PASSWORD:?Missing database password}@postgres:5432/whenly
+      SEED: ${WHENLY_SEED:?Supply a private production seed}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8317/api/v1/health',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 12
+      start_period: 30s
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+      args:
+        SITE_URL: https://${WHENLY_DOMAIN:?Specify the public host}
+    restart: unless-stopped
+    environment:
+      SITE_URL: https://${WHENLY_DOMAIN}
+      API_ORIGIN: http://api:8317
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3217/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 10
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      WHENLY_DOMAIN: ${WHENLY_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+volumes:
+  database:
+  certificates:
+  caddy_config:

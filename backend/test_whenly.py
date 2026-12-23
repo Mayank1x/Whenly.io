@@ -24,16 +24,19 @@ def isolated():
         with DB.begin() as db:
             for k in ("First win", "Perfect score", "Seven days"):
                 db.add(Achievement(id=k, title=k))
-            for name in ("milestones", "tables"):
+            for name in ("milestones", "tables", "history"):
                 ingest(db, ROOT / "data" / (name + ".json"))
+            ingest(db, ROOT / "data/incidents.csv")
+            ingest(db, ROOT / "data/annual.csv")
+            ingest(db, ROOT / "data/highlights.csv")
             facts = catalog(db)
             for i in range(8):
                 d = now().date() - timedelta(days=i)
                 p = persist(
-                    db, generate(facts, 1980 + i, "test" + str(i), d.year - 1, "daily")
+                    db, generate(facts, 1980 + i, "test" + str(i), d.year, "daily")
                 )
                 db.add(Daily(id=p.id, date=d))
-            persist(db, generate(facts, 2001, "practice", now().year - 1, "practice"))
+            persist(db, generate(facts, 2001, "practice", now().year, "practice"))
         yield
     finally:
         DB.configure(bind=engine)
@@ -61,10 +64,42 @@ def test_puzzles():
         facts = catalog(db)
         assert len(facts) >= 300
         for p in db.query(Puzzle):
-            report = inspect_puzzle(db, p, facts, now().year - 1)
+            report = inspect_puzzle(db, p, facts, now().year)
             assert (
-                not report["errors"] and report["unique"] and report["counts"][0] >= 3
+                not report["errors"]
+                and report["unique"]
+                and report["counts"] == [1] * 8
             )
+
+
+def test_same_year_events_and_openers():
+    from content import validate
+    from rankings import capsule
+
+    with DB.begin() as db:
+        facts = catalog(db)
+        assert len(facts) > 3500
+        year_end = now().year
+        eligible = set()
+        for y in range(1900, year_end + 1):
+            item = generate(facts, y, "test-all" + str(y), year_end, "practice")
+            if not item:
+                continue
+            eligible.add(y)
+            p, cs = item
+            assert not validate(p, cs, facts, year_end)["errors"]
+            assert all(facts[c.first].year == y and c.second is None for c in cs)
+            assert all(c.predicate == "incident" and str(y) not in c.body for c in cs)
+            assert facts[cs[0].first].difficulty == min(
+                facts[c.first].difficulty for c in cs
+            )
+        assert set(range(1900, min(year_end, 2026) + 1)) <= eligible
+        incomplete = {k: f for k, f in facts.items() if f.category != 1}
+        assert generate(incomplete, 1980, "test", year_end, "daily") is None
+        cs[0].predicate = "after10"
+        assert validate(p, cs, facts, year_end)["errors"]
+        rows = capsule(db, 2008)
+        assert len(rows) > 12 and all(r["url"] and r["category"] for r in rows)
 
 
 def test_retry_persistence_and_confidentiality():
@@ -92,7 +127,11 @@ def test_retry_persistence_and_confidentiality():
     assert stranger.get(path).status_code == 404
     token = c.post(path + "/challenge").json()["token"]
     assert stranger.post("challenges/" + token).json()["id"] == other["id"]
-    assert c.post("board").status_code == 200
+    assert "summary" not in done["result"]
+    board = c.post("board").json()
+    assert board["me"] is None and board["personal"]["score"] == 840
+    assert board["personal"]["rank"] is None
+    assert all(not row["mine"] for row in board["rows"])
     assert c.post("stats").json()["won"] == 1
 
 
@@ -151,6 +190,12 @@ def test_competition_ranks():
         db.flush()
         rows = leaderboard(db, u.id, t, "daily", "Rank", 0)["rows"]
         assert [r["rank"] for r in rows] == [1, 1, 3]
+        hidden = leaderboard(db, u.id, t, "daily", "no-match", 0)
+        assert (
+            hidden["me"]["rank"] == 3
+            and hidden["players"] >= 3
+            and hidden["personal"] is None
+        )
         assert (
             leaderboard(db, u.id, t, "weekly", "Rank", 0)["rows"][0]["score"]
             == min(5, t.weekday() + 1) * 1000
@@ -206,3 +251,89 @@ def test_candidate_boundaries():
         candidates("post", a, None, years)
     )
     assert candidates("exact", a, None, years) == {2001}
+
+
+def test_convert_legacy_daily_without_resetting_attempts():
+    from content import refresh_unpublished
+
+    c = client()
+    game = c.post("daily").json()
+    path = "games/" + game["id"]
+    category = (game["clues"][0]["category"] + 1) % 8
+    before = c.post(path + "/clue", json={"category": category}).json()
+    with DB.begin() as db:
+        puzzle = db.get(Daily, now().date()).id
+        clue = db.query(Clue).filter_by(puzzle=puzzle, category=category).one()
+        original = clue.id
+        clue.predicate = "before10"
+        clue.body = "Legacy clue"
+        db.flush()
+        assert refresh_unpublished(db, include_today=True) == 1
+        assert refresh_unpublished(db, include_today=True) == 0
+        assert db.get(Daily, now().date()).id == puzzle
+        assert db.get(Clue, original).predicate == "incident"
+    after = c.post("daily").json()
+    assert after["id"] == before["id"]
+    assert after["score"] == before["score"]
+    assert [c["category"] for c in after["clues"]] == [
+        c["category"] for c in before["clues"]
+    ]
+
+
+def test_rotating_years_and_directions():
+    from content import schedule, event_key
+
+    with DB.begin() as db:
+        schedule(db)
+        facts = catalog(db)
+        for year in range(1900, min(2026, now().year) + 1):
+            items = [f for f in facts.values() if f.year == year]
+            pool = {f.id: f for f in items}
+            used = {}
+            for i in range(3):
+                puzzle, clues = generate(
+                    pool, year, f"day-{i}", now().year, "daily", used
+                )
+                assert pool[clues[0].first].difficulty == 1, (year, i)
+                for c in clues:
+                    key = event_key(pool[c.first])
+                    assert key not in used, (year, c.category, c.body)
+                    used[key] = i
+    c = client()
+    editions = []
+    for i in range(3):
+        g = c.post("practice", json={"key": uid(), "low": 2001, "high": 2001}).json()
+        path = "games/" + g["id"]
+        with DB.begin() as db:
+            pid = db.get(Attempt, g["id"]).puzzle
+            ids = {row.first for row in db.query(Clue).filter_by(puzzle=pid)}
+            assert len(ids) == 8 and all(ids.isdisjoint(old) for old in editions)
+            editions.append(ids)
+    for year, hint in ((1990, "Later"), (2010, "Earlier"), (2001, "Correct")):
+        r = c.post(path + "/guess", json={"year": year}).json()
+        assert r["guesses"][-1] == {"year": year, "hint": hint}
+
+
+def test_easy_practice_preserves_links():
+    from content import practice_editions
+
+    with DB.begin() as db:
+        original = db.query(Puzzle).filter_by(pool="practice", year=1900).first()
+        if not original:
+            from content import schedule
+
+            schedule(db)
+            original = db.query(Puzzle).filter_by(pool="practice", year=1900).first()
+        # Simulate an old practice edition whose opener is harder.
+        clue = db.query(Clue).filter_by(puzzle=original.id, position=0).one()
+        other = (
+            db.query(Fact)
+            .filter_by(year=1900, category=clue.category, difficulty=3)
+            .first()
+        )
+        clue.first = other.id
+        ids = practice_editions(db, 1900, [original.id])
+        assert len(ids) == 3 and original.id not in ids
+        assert set(practice_editions(db, 1900, [original.id])) == set(ids)
+        assert db.get(Puzzle, original.id).pool == "practice" and clue.first == other.id
+        db.rollback()

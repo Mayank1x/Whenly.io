@@ -133,7 +133,7 @@ def reveal(db, a, k):
 
 def bounds(db, a):
     target = db.get(Puzzle, a.puzzle).year
-    low, high = 1900, a.date.year - 1
+    low, high = 1900, a.date.year
     guesses = []
     for g in db.query(Guess).filter_by(attempt=a.id).order_by(Guess.pos):
         if g.year < target:
@@ -184,7 +184,7 @@ def response(db, a, t, opponent=None):
         mode=a.mode,
         number=(a.date - DateClass(2026, 1, 1)).days + 1,
         date=str(a.date),
-        max=a.date.year - 1,
+        max=a.date.year,
         low=lo,
         high=hi,
         score=a.score,

@@ -1,5 +1,5 @@
 import argparse
-from collections import Counter
+from collections import defaultdict
 from content import *
 from game import expire
 from sqlalchemy import func
@@ -7,7 +7,7 @@ from sqlalchemy import func
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "action",
-    choices="init import validate coverage preview schedule reports review replace retire".split(),
+    choices="init expand import validate coverage preview schedule reports review replace retire".split(),
 )
 parser.add_argument("value", nargs="?")
 args = parser.parse_args()
@@ -16,8 +16,18 @@ with DB.begin() as db:
     if action == "init":
         for title in ["First win", "Perfect score", "Seven days"]:
             db.merge(Achievement(id=title, title=title))
-        for name in ["tables", "milestones"]:
+        for name in ["tables", "milestones", "history"]:
             ingest(db, ROOT / "data" / (name + ".json"))
+        ingest(db, ROOT / "data/incidents.csv")
+        ingest(db, ROOT / "data/annual.csv")
+        ingest(db, ROOT / "data/highlights.csv")
+    if action == "expand":
+        db.execute(text("select pg_advisory_xact_lock(871004)"))
+        ingest(db, ROOT / "data/history.json")
+        ingest(db, ROOT / "data/incidents.csv")
+        ingest(db, ROOT / "data/annual.csv")
+        ingest(db, ROOT / "data/highlights.csv")
+        print("Refreshed", refresh_unpublished(db, include_today=True), "puzzles")
     if action == "import":
         ingest(db, args.value)
     if action == "retire":
@@ -48,7 +58,7 @@ with DB.begin() as db:
             raise ValueError("Only future puzzles may be replaced")
         old = db.get(Daily, d)
         p = db.query(Puzzle).filter_by(pool="reserve").first()
-        if not p or inspect_puzzle(db, p, catalog(db), d.year - 1)["errors"]:
+        if not p or inspect_puzzle(db, p, catalog(db), d.year)["errors"]:
             raise ValueError("No valid reserve")
         db.get(Puzzle, old.id).pool = "retired"
         old.id = p.id
@@ -64,16 +74,33 @@ with DB.begin() as db:
             print(f.id, f.event, f.source)
     facts = catalog(db)
     if action == "coverage":
-        for begin, end in [
-            (1900, 1949),
-            (1950, 1979),
-            (1980, 1999),
-            (2000, now().year - 1),
-        ]:
-            counts = Counter(
-                x.category for x in facts.values() if begin <= x.year <= end
+        hints = defaultdict(set)
+        for year, category, body in (
+            db.query(Puzzle.year, Clue.category, Clue.body)
+            .join(Clue, Clue.puzzle == Puzzle.id)
+            .join(Fact, Fact.id == Clue.first)
+            .filter(
+                Puzzle.pool == "practice",
+                Puzzle.verified,
+                Fact.verified,
+                Clue.predicate == "incident",
+                Fact.year == Puzzle.year,
+                Fact.category == Clue.category,
+                Clue.second.is_(None),
             )
-            print(begin, end, dict(counts), "missing", set(range(8)) - counts.keys())
+        ):
+            if str(year) not in body:
+                hints[year, category].add(body)
+        missing = 0
+        for year in range(1900, now().year + 1):
+            counts = [len(hints[year, k]) for k in range(8)]
+            print(year, counts)
+            missing += sum(n < 3 for n in counts)
+        if missing:
+            raise ValueError(
+                f"{missing} year/category pairs have fewer than three hints"
+            )
+        print((now().year - 1899) * 8, "year/category pairs with at least three hints")
     if action == "preview":
         for d in (
             db.query(Daily)
@@ -91,7 +118,11 @@ with DB.begin() as db:
         for p in db.query(Puzzle).filter(Puzzle.pool != "retired"):
             d = db.query(Daily).filter_by(id=p.id).first()
             report = inspect_puzzle(
-                db, p, facts, (d.date.year if d else now().year) - 1
+                db,
+                p,
+                facts,
+                d.date.year if d else now().year,
+                archive=bool(d and d.date < now().date()),
             )
             print(p.id, report)
             failed += int(bool(report["errors"]))

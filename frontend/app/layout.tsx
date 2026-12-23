@@ -1,24 +1,21 @@
 import "@fontsource-variable/dm-sans/index.css";
 import "@fontsource-variable/fraunces/index.css";
-import "@fontsource/ibm-plex-mono/latin-500.css";
-import "./style.css";
+import "./atlas.css";
 import { Header } from "./ui";
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <body>
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{document.documentElement.dataset.theme=localStorage.theme||'system'}catch{}",
+              "try{document.documentElement.dataset.theme=localStorage.theme||'light'}catch{}",
           }}
         />
         <Header />
         {children}
         <footer>
-          <span className="w-full text-center italic">
-            You know what happened. But when?
-          </span>
+          <span>Whenly.fun</span>
           {[
             "How to play",
             "Archive",
@@ -37,7 +34,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 import { base } from "./site";
-const title = "Whenly · Guess the year",
+const title = "Whenly.fun · Guess the year",
   description =
     "You know what happened. But when? Use historical clues to deduce the mystery year in five guesses. A new puzzle every day.";
 export const metadata = {
