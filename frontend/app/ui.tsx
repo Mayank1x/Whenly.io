@@ -18,7 +18,6 @@ import {
   X,
   Menu,
   Check,
-  Eclipse,
   Palette,
 } from "lucide-react";
 export async function api(path: string, body?: unknown) {
@@ -102,7 +101,7 @@ export function Rules() {
       </p>
       <p>
         Time only breaks ties. Sign in to compete publicly. Practice and
-        Categories never changes your streak.
+        Categories never change your streak.
       </p>
     </article>
   );
@@ -189,9 +188,7 @@ export function PlayerShell({ children }: { children: ReactNode }) {
   );
   const themes = [
     { id: "light", label: "White", icon: Sun },
-    { id: "parchment", label: "Parchment", icon: Palette },
-    { id: "dark", label: "Evergreen", icon: Moon },
-    { id: "midnight", label: "Midnight", icon: Eclipse },
+    { id: "dark", label: "Black", icon: Moon },
     { id: "system", label: "System", icon: Monitor },
   ];
   return (

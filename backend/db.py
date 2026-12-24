@@ -234,3 +234,13 @@ class Metric(Base):
     day = C(Date, primary_key=True)
     event = C(S, primary_key=True)
     count = C(I, nullable=False)
+
+
+class ContactMessage(Base):
+    __tablename__ = "contact_messages"
+    id = pk()
+    sender = C(S, nullable=False)
+    created = C(DateTime(timezone=True), nullable=False, default=now)
+    topic = C(S(32), nullable=False)
+    message = C(S(1500), nullable=False)
+    reply_to = C(S(254))

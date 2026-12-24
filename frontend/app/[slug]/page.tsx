@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Rules } from "../ui";
+import { ArchiveList, ContactForm } from "../support";
 import Game from "../game";
 import { Board } from "../account";
 import { routes, archive } from "../site";
@@ -38,113 +38,209 @@ export default async function Public({ params }: Props) {
         <div className="rule" aria-hidden="true" />
         {slug === "how-to-play" && (
           <>
-            <Rules />
-            <h2>How to connect the clues</h2>
+            <p className="intro">
+              Find the year that connects the clues. You have five guesses and
+              the first clue is free.
+            </p>
+            <h2>Play a round</h2>
             <p>
-              If one clue describes a film release and another names a World Cup
-              winner, find the year both happened. A film release and an award
-              win can happen in different years. Look for the event the clue
-              names.
+              Enter a four-digit year in the range shown. If you see{" "}
+              <strong>Earlier</strong>, go back in time. If you see{" "}
+              <strong>Later</strong>, try a more recent year. The range narrows
+              after a miss.
+            </p>
+            <div className="guide">
+              <strong>Example round</strong>
+              <p>
+                The first clue mentions the first Moon landing. You guess 1972
+                and see “Earlier”.
+              </p>
+              <p>
+                You reveal a music clue about Woodstock. Both events happened in{" "}
+                <strong>1969</strong>.
+              </p>
+            </div>
+            <h2>How scoring works</h2>
+            <p>
+              Start with 1,000 points. Each wrong guess costs 100 points and
+              each extra clue costs 60. The example above earns 840 points. A
+              fifth miss or an unfinished daily round at reset earns zero.
+            </p>
+            <h2>Choose a mode</h2>
+            <p>
+              <a href="/">Daily</a> gives everyone the same puzzle at midnight
+              UTC. Solve it on consecutive days to build a streak. Sign in to
+              join the <a href="/leaderboard">leaderboard</a>. Time breaks ties.
             </p>
             <p>
-              An extra clue costs less than a miss, so a category you know well
-              may save points.
+              <a href="/practice">Practice</a> mixes eight subjects within your
+              selected range. In <a href="/categories">Categories</a>, all three
+              clues come from the subject you pick. Replay either mode without
+              affecting your daily streak.
             </p>
           </>
         )}
-        {slug === "archive" &&
-          (data === null ? (
-            <p>The archive is temporarily offline.</p>
-          ) : data.length ? (
-            data.map((x) => (
-              <p className="archive-row" key={x.date}>
-                <time dateTime={x.date}>
-                  {new Date(x.date + "T12:00:00Z").toLocaleDateString("en-US", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                    timeZone: "UTC",
-                  })}
-                </time>
-                <span className="rule" aria-hidden="true" />
-                <a href={"/history/" + x.year}>Explore {x.year}</a>
-              </p>
-            ))
-          ) : (
-            <p>
-              The first puzzle will appear here after it closes at midnight UTC.
+        {slug === "archive" && (
+          <>
+            <p className="intro">
+              Browse the last 365 completed daily puzzles. Each answer links to
+              events and sources from that year.
             </p>
-          ))}
+            {data === null ? (
+              <p>
+                We couldn’t load past puzzles. <a href="/archive">Try again</a>
+              </p>
+            ) : data.length ? (
+              <ArchiveList rows={data} />
+            ) : (
+              <p>
+                The first answer appears after midnight UTC. Try a{" "}
+                <a href="/practice">practice round</a> while you wait.
+              </p>
+            )}
+          </>
+        )}
         {slug === "about" && (
           <>
-            <h2>Eight clues. One year.</h2>
+            <p className="intro">
+              Whenly is a daily history game about the surprising things that
+              happened in the same year.
+            </p>
+            <h2>One year, different memories</h2>
             <p>
-              Whenly is a daily history puzzle. A film premiere, a discovery and
-              a football final can all point to the same year. You get five
-              guesses to find it.
+              You might remember a World Cup final while a friend remembers a
+              song. Whenly gives you both a way into the same puzzle. Compare
+              scores without giving away the answer.
+            </p>
+            <h2>Where the clues come from</h2>
+            <p>
+              Our collection spans eight subjects from 1900 onward. We compile
+              events from published records and reference pages, then group them
+              by year. The <a href="/archive">archive</a> links to sources for
+              past years.
             </p>
             <p>
-              Everyone plays the same puzzle each day. For another round, choose
-              an era in <a href="/practice">Practice</a>. Your daily streak
-              stays the same.
+              Dates can vary by country or event. A movie premiere and an awards
+              ceremony, for example, may fall in different years. If a clue
+              seems wrong, choose Report clue in the game or{" "}
+              <a href="/contact">send a correction</a>.
             </p>
+            <h2>Play your way</h2>
             <p>
-              We check the year of each clue before scheduling a puzzle. Browse
-              the <a href="/archive">archive</a> for sources from past puzzles,
-              or report a clue during play.
+              You can play as a guest. Sign in with Google to keep a profile
+              across devices and compete on the daily leaderboard. Prefer a
+              single subject? <a href="/categories">Pick a category</a>.
             </p>
           </>
         )}
         {slug === "privacy" && (
           <>
+            <p className="intro">
+              You can play as a guest. Google sign-in is optional and lets you
+              appear on public leaderboards.
+            </p>
+            <h2>Games and accounts</h2>
             <p>
-              A session cookie connects your browser to your games for up to 90
-              days. We store guesses, revealed clues, times, scores, challenges
-              and reports. Google sign-in adds a provider identifier and
-              publishes your leaderboard name with competitive results. You can
-              replace the default name in your profile. Choose a name you’re
-              comfortable sharing publicly.
+              We store a player ID, guesses, revealed clues, game times, scores,
+              challenges and reports to resume games, calculate rankings and
+              investigate errors. Google sign-in checks that your email is
+              verified and links your Google account identifier to your player
+              profile.
             </p>
             <p>
-              Anyone with a private challenge link can see the challenger’s
-              score. Lifetime practice sends a lower bound for selection only.
-              Theme and practice identifiers stay in browser storage.
+              Your leaderboard name and competitive results are public when you
+              sign in. Choose a display name you’re comfortable sharing. Anyone
+              with a challenge link can see the challenger’s score.
+            </p>
+            <h2>On your device</h2>
+            <p>
+              A session cookie keeps you connected for up to 90 days. A
+              temporary cookie helps complete sign-in. Your browser stores
+              appearance and sound preferences and remembers practice rounds in
+              the current tab. Clearing site data can break access to guest
+              progress. It does not erase stored results.
+            </p>
+            <h2>Services and optional features</h2>
+            <p>
+              Vercel hosts the game and API. Supabase stores game data. These
+              services process requests to run the game. Google handles sign-in
+              if you choose it. External links and sharing apps have their own
+              privacy policies.
             </p>
             <p>
-              Optional usage counts and advertising are off by default. Sponsors
-              may receive your IP address when content loads. Sharing outside
-              Whenly is governed by the destination service.
+              Optional usage counts and sponsor content are off by default.
+              Where available, enabling sponsor content allows the provider to
+              receive connection information such as your IP address.
             </p>
             <Consent />
+            <h2>Messages and privacy requests</h2>
+            <p>
+              We store contact messages with your player ID, time, topic and any
+              reply email you provide. Messages are private. To ask about your
+              data or request deletion, <a href="/contact">contact us</a> from
+              the relevant account and choose Account or privacy. Include a
+              reply email if you need a response.
+            </p>
           </>
         )}
         {slug === "terms" && (
           <>
+            <p className="intro">
+              Whenly is a shared daily game. These rules help keep scores fair
+              and the answer a surprise.
+            </p>
+            <h2>Fair play</h2>
             <p>
-              Play one official attempt per person each UTC day. Keep answers
-              private until reset and use practice for repeat play. Automated
-              submissions and attempts to manipulate rankings are prohibited.
+              Play one official round per person per UTC day. Use{" "}
+              <a href="/practice">Practice</a> or{" "}
+              <a href="/categories">Categories</a> for repeat play. Keep the
+              answer private until midnight UTC. You can share your score card
+              at any time.
             </p>
             <p>
-              Results are provisional. A confirmed error may lead to a day being
-              removed from competition for everyone. Historical references are
-              provided for further reading.
+              Play your own rounds. Automated submissions, multiple accounts to
+              gain extra guesses, interference with the service and manipulation
+              of rankings are prohibited.
+            </p>
+            <h2>Profiles and messages</h2>
+            <p>
+              Choose a respectful display name. Avoid impersonation, harassment,
+              spam and posting anyone’s personal details. Keep your sign-in
+              secure and sign out on shared devices.
+            </p>
+            <h2>Results and corrections</h2>
+            <p>
+              Scores are provisional. A confirmed error may remove a day from
+              competition for everyone. Clues summarize historical events and
+              may contain mistakes. Please{" "}
+              <a href="/contact">report a problem</a> with a source when
+              possible.
+            </p>
+            <h2>Availability and data</h2>
+            <p>
+              Maintenance or outages may interrupt games and affect streaks.
+              Read the <a href="/privacy">privacy policy</a> for details on
+              accounts, game records and contact messages.
             </p>
           </>
         )}
         {slug === "contact" && (
           <>
-            <p>
-              Select a revealed clue and choose Report clue to send a
-              correction. Include a source and the date you believe is correct.
-              Please leave personal details out of the report.
+            <p className="intro">
+              Send feedback, report a bug or ask about your account. For a clue
+              correction, include the event, year and a source if you have one.
             </p>
-            {email && <a href={"mailto:" + email}>{email}</a>}
+            <ContactForm />
+            {email && (
+              <p>
+                Prefer email? <a href={"mailto:" + email}>{email}</a>
+              </p>
+            )}
           </>
         )}
-        <p>
-          <a href="/">Play today’s puzzle</a>
-        </p>
+        <div className="back-game">
+          <a href="/">Play today’s puzzle →</a>
+        </div>
       </article>
     </main>
   );

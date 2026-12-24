@@ -506,6 +506,29 @@ def report(aid: str, body: Note, db=Depends(transaction), u=Depends(player)):
     return {"ok": True}
 
 
+class Contact(Strict):
+    topic: Literal["Feedback", "Bug", "Clue correction", "Account or privacy"]
+    message: str = Field(min_length=10, max_length=1500)
+    reply_to: str | None = Field(None, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+@router.post("/contact", status_code=201)
+def contact(body: Contact, db=Depends(transaction), u=Depends(player)):
+    message = body.message.strip()
+    check(len(message) >= 10 and "\x00" not in message + (body.reply_to or ""),
+          "Please include at least 10 characters of detail.", 422)
+    # player() holds the user lock until this transaction commits.
+    recent = db.query(ContactMessage).filter(
+        ContactMessage.sender == u.id,
+        ContactMessage.created > now() - timedelta(hours=1),
+    ).count()
+    check(recent < 3, "Message limit reached. Please try again in an hour.", 429)
+    item = ContactMessage(sender=u.id, topic=body.topic, message=message, reply_to=body.reply_to)
+    db.add(item)
+    db.flush()
+    return {"reference": item.id[:10]}
+
+
 @router.get("/archive")
 def archive(db=Depends(transaction)):
     return [

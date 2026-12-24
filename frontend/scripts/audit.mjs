@@ -149,7 +149,7 @@ try {
   }
   await page.setViewportSize({ width: 360, height: 780 });
   await button("Appearance").click();
-  await page.getByRole("button", { name: "Midnight", exact: true }).click();
+  await page.getByRole("button", { name: "Black", exact: true }).click();
   await page.keyboard.press("Escape");
   assert.equal(await points(), 840);
   await snap(page, "dark");

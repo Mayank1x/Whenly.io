@@ -9,7 +9,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{document.documentElement.dataset.theme=localStorage.theme||'light'}catch{}",
+              "try{const t=localStorage.theme;document.documentElement.dataset.theme=t==='system'?t:t==='dark'||t==='midnight'?'dark':'light'}catch{}",
           }}
         />
         <PlayerShell>{children}</PlayerShell>

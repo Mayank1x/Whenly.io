@@ -430,3 +430,17 @@ def test_recent_category_limits_and_daily_history():
     assert len(win["result"]["week"]) == 7
     assert win["result"]["week"][-1] == {"day": win["date"], "score": 1000}
     assert win["result"]["streak"] == 1
+
+
+def test_private_contact():
+    c = client()
+    body = {"topic": "Feedback", "message": "A private suggestion"}
+    assert c.post("contact", json={**body, "message": " " * 15}).status_code == 422
+    assert c.post("contact", json={**body, "reply_to": "bad"}).status_code == 422
+    for _ in range(3):
+        r = c.post("contact", json=body)
+        assert r.status_code == 201 and list(r.json()) == ["reference"]
+    assert c.post("contact", json=body).status_code == 429
+    assert c.get("contact").status_code == 405
+    with DB.begin() as db:
+        assert db.query(ContactMessage).filter_by(message=body["message"]).count() == 3
