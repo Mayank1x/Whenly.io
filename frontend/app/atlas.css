@@ -1456,3 +1456,231 @@ dialog h2 {
     animation: none !important;
   }
 }
+
+/* Player identity and sign-in */
+.tools .player-button {
+  width: auto;
+  color: var(--on);
+  background: var(--accent);
+  padding: 0 14px;
+  margin-left: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.tools .player-button:hover {
+  background: var(--green);
+  color: var(--on);
+}
+.player-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--green);
+  font: 600 14px/1 var(--sans);
+}
+.tools .player-button[data-member="true"] {
+  background: none;
+  padding: 0;
+}
+.tools .player-avatar {
+  background: var(--accent);
+  color: var(--on);
+}
+.tools .player-button:hover .player-avatar {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.member-card,
+.guest-card,
+.name-editor {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.member-card h3,
+.guest-card h3 {
+  font: 500 26px/1.2 var(--serif);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.guest-card {
+  gap: 16px;
+}
+.guest-card p,
+.member-card p {
+  margin: 0;
+  line-height: 1.55;
+}
+.guest-card small,
+.member-card small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+}
+a.google-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid #747775;
+  border-radius: 8px;
+  background: white;
+  color: #1f1f1f;
+  font: 500 15px/1.4 var(--sans);
+  text-decoration: none;
+}
+a.google-login:hover {
+  background: #f3f6fc;
+}
+.member-id,
+.name-actions,
+.member-links,
+.board-player,
+.member-card li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.member-id .player-avatar {
+  width: 56px;
+  height: 56px;
+  font-size: 20px;
+}
+.member-id button,
+.member-links button,
+.join-invite button,
+.menu-help {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+  min-height: 36px;
+  height: auto;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.name-editor {
+  gap: 8px;
+  background: var(--soft);
+  padding: 16px;
+  border-radius: 12px;
+}
+.name-editor label {
+  font-weight: 600;
+}
+.name-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.name-actions .primary {
+  width: auto;
+  flex: 1;
+  padding: 0 12px;
+}
+.player-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+  text-align: center;
+}
+.player-summary dt {
+  text-transform: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.player-summary dd {
+  text-align: center;
+  font: 500 23px/1.5 var(--serif);
+}
+.member-card ul {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.member-card li {
+  font-size: 14px;
+  gap: 6px;
+  color: var(--green);
+  margin-top: 8px;
+}
+.member-card strong + small {
+  margin-top: 8px;
+}
+.member-links {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.member-links button:last-child {
+  color: var(--muted);
+}
+.member-card [role="status"] {
+  font-size: 14px;
+  color: var(--ink);
+}
+.join-invite {
+  margin: 16px 0;
+  text-align: center;
+}
+.join-invite button {
+  white-space: normal;
+  height: auto;
+}
+@media (max-width: 960px) {
+  .tools .player-button {
+    margin-left: 0;
+    padding: 0 10px;
+  }
+}
+@media (max-width: 760px) {
+  .board-player .player-avatar {
+    display: none;
+  }
+  .tools .player-button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+  .menu-help {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    font-size: 18px;
+    text-decoration: none;
+    min-height: 48px;
+  }
+}
+@media (max-width: 439px) {
+  .tools button[aria-label="How to play"] {
+    display: none;
+  }
+  .logo {
+    font-size: 24px;
+  }
+  .member-card h3 {
+    font-size: 22px;
+  }
+}
+@media (max-width: 374px) {
+  .logo {
+    font-size: 21px;
+  }
+  .player-summary {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .name-editor {
+    padding: 12px;
+  }
+  .name-actions {
+    font-size: 14px;
+  }
+}

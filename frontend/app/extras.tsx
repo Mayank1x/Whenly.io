@@ -21,7 +21,7 @@ export function Clock({ seconds }: { seconds: number }) {
   );
 }
 
-import { api, Modal } from "./ui";
+import { api, Modal, JoinPrompt } from "./ui";
 import { List } from "./account";
 import {
   Download,
@@ -247,6 +247,7 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
             Play again
           </button>
         )}
+        <JoinPrompt />
         <small className="next-game">
           <Clock3 />
           Next daily in <Clock seconds={g.remaining} />

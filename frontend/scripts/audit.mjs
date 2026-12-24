@@ -56,6 +56,23 @@ try {
   });
   watch(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const guestIdentity = {
+    verified: false,
+    google: true,
+    name: "Guest player",
+    needsName: false,
+  };
+  await page.route("**/api/v1/identity", (r) =>
+    r.fulfill({ json: guestIdentity }),
+  );
+  await page.route("**/api/v1/profile", async (r) => {
+    // Keep the real session cookie while simulating a configured Google client.
+    const response = await r.fetch();
+    await r.fulfill({
+      response,
+      json: { ...(await response.json()), google: true },
+    });
+  });
   await page.goto("/practice");
   await page.locator(".eras span").last().click();
   await page
@@ -66,7 +83,11 @@ try {
   await page.locator(".paper").waitFor();
   await snap(page, "mobile");
   for (const name of ["Statistics", "Profile", "How to play"]) {
-    await button(name).first().click();
+    if (name === "How to play") {
+      await button("Menu").click();
+      await page.locator("dialog .menu-help").click();
+    } else if (name === "Profile") await page.locator(".player-button").click();
+    else await button(name).first().click();
     await page.locator("dialog[open]").waitFor();
     await snap(page, name.toLowerCase().replaceAll(" ", "-") + "-dialog");
     await page.keyboard.press("Escape");
@@ -119,6 +140,9 @@ try {
   await page.locator(".guess button").click();
   await button("Share result").waitFor();
   await snap(page, "won");
+  await button("Sign in to join the daily leaderboard").click();
+  await page.getByText("Continue with Google").waitFor();
+  await page.keyboard.press("Escape");
   await button("Share result").click();
   await page.locator("dialog .card-preview").waitFor();
   await snap(page, "share");
@@ -222,6 +246,49 @@ try {
   await page.locator("dialog").getByRole("button", { name: "Close" }).click();
   await button("Play again").click();
   await button("Start practice").waitFor();
+  // Exercise signed-in states without OAuth or modifying another account.
+  let member = {
+    verified: false,
+    google: true,
+    name: "Guest player",
+    needsName: false,
+  };
+  for (const endpoint of ["profile", "identity"]) {
+    await page.route("**/api/v1/" + endpoint, (r) =>
+      r.fulfill({ json: member }),
+    );
+  }
+  await page.route("**/api/v1/profile/name", (r) => {
+    member = {
+      ...member,
+      name: r.request().postDataJSON().name,
+      needsName: false,
+    };
+    return r.fulfill({ json: member });
+  });
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto("/practice");
+  await button("Sign in").click();
+  await page.getByText("Continue with Google").waitFor();
+  await snap(page, "guest-login");
+  await page.keyboard.press("Escape");
+  member = {
+    verified: true,
+    google: true,
+    name: "Player 12fc45",
+    needsName: true,
+  };
+  await page.goto("/#choose-name");
+  await page.getByLabel("Leaderboard username").fill("Time_Scout");
+  await page.getByText("Achievements", { exact: true }).waitFor();
+  await snap(page, "choose-name");
+  await button("Save username").click();
+  await page.getByText("Username saved").waitFor();
+  assert.equal(await page.locator(".tools .player-avatar").innerText(), "TS");
+  await page.setViewportSize({ width: 1080, height: 800 });
+  await snap(page, "member");
+  await button("View statistics").click();
+  await page.getByText("Guess distribution").waitFor();
   assert.deepEqual(errors, []);
 } finally {
   console.log(errors);

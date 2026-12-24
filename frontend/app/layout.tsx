@@ -1,7 +1,7 @@
 import "@fontsource-variable/dm-sans/index.css";
 import "@fontsource-variable/fraunces/index.css";
 import "./atlas.css";
-import { Header } from "./ui";
+import { PlayerShell } from "./ui";
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-theme="light" suppressHydrationWarning>
@@ -12,8 +12,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               "try{document.documentElement.dataset.theme=localStorage.theme||'light'}catch{}",
           }}
         />
-        <Header />
-        {children}
+        <PlayerShell>{children}</PlayerShell>
         <footer>
           <span>Whenly.fun</span>
           {[

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { api } from "./ui";
+import { api, usePlayer, Avatar, JoinPrompt } from "./ui";
 import { Clock } from "./extras";
 import { Trophy, Search, ChevronLeft, ChevronRight } from "lucide-react";
 type Values = Record<string, number | string>;
@@ -8,6 +8,8 @@ type Profile = {
   verified: boolean;
   name: string;
   google: boolean;
+  won: number;
+  streak: number;
   rank: string;
   played: number;
   awards: string[];
@@ -35,48 +37,216 @@ export function List({ data }: { data: Values }) {
     </dl>
   );
 }
+function PlayerProfile() {
+  const { player, update, open } = usePlayer();
+  const [loaded, ready] = useState(false),
+    [editing, edit] = useState(false),
+    [name, setName] = useState("");
+  const [message, report] = useState(""),
+    [busy, pending] = useState(false),
+    [summary, setSummary] = useState<Profile>(),
+    [rank, setRank] = useState<number | null>();
+  useEffect(() => {
+    let active = true;
+    api("profile", {})
+      .then((data) => {
+        if (!active) return;
+        update(data);
+        ready(true);
+        edit(data.needsName);
+        setName(data.needsName ? "" : data.name);
+        if (data.verified) {
+          api("stats", {})
+            .then((x) => {
+              if (active) setSummary(x);
+            })
+            .catch(() => {
+              if (active) report("Statistics unavailable. Try again later.");
+            });
+          api("board?period=daily", {})
+            .then((x) => {
+              if (active) setRank(x.me?.rank ?? null);
+            })
+            .catch(() => {
+              if (active) setRank(undefined);
+            });
+        }
+      })
+      .catch((e) => {
+        if (active) report(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [update]);
+  if (!loaded || !player)
+    return <p role="status">{message || "Loading profile…"}</p>;
+  if (!player.verified)
+    return (
+      <div className="guest-card">
+        <h3>Guest player</h3>
+        <p>
+          Sign in to save your progress across devices and join the daily
+          leaderboard.
+        </p>
+        {player.google ? (
+          <a className="google-login" href="/api/v1/login">
+            <img src="/google-g.png" width="20" height="20" alt="" />
+            Continue with Google
+          </a>
+        ) : (
+          <small>
+            Sign-in is unavailable. You can keep playing as a guest.
+          </small>
+        )}
+        <small>
+          If you’ve already played today on your account, that attempt takes
+          priority.
+        </small>
+      </div>
+    );
+  return (
+    <div className="member-card">
+      <div className="member-id">
+        <Avatar name={player.name} />
+        <div>
+          <h3>{player.name}</h3>
+          {!editing && (
+            <button
+              onClick={() => {
+                edit(true);
+                report("");
+                setName(player.needsName ? "" : player.name);
+              }}
+            >
+              {player.needsName ? "Choose username" : "Edit username"}
+            </button>
+          )}
+        </div>
+      </div>
+      {editing && (
+        <form
+          className="name-editor"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            pending(true);
+            report("");
+            try {
+              const data = await api("profile/name", { name });
+              update(data);
+              edit(false);
+              report("Username saved");
+            } catch (e) {
+              report((e as Error).message);
+            } finally {
+              pending(false);
+            }
+          }}
+        >
+          <label htmlFor="public-name">Leaderboard username</label>
+          <input
+            id="public-name"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-describedby="naming"
+            value={name}
+            placeholder="e.g. TimeScout"
+            onChange={(e) => {
+              setName(e.target.value);
+              report("");
+            }}
+            required
+            minLength={3}
+            maxLength={20}
+          />
+          <small id="naming">
+            Visible to everyone. Use 3–20 letters, numbers or underscores. Start
+            with a letter.
+          </small>
+          <div className="name-actions">
+            <button className="primary" disabled={busy}>
+              {busy ? "Saving…" : "Save username"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                edit(false);
+                report("");
+              }}
+            >
+              {player.needsName ? "Later" : "Cancel"}
+            </button>
+          </div>
+        </form>
+      )}
+      {message && <p role="status">{message}</p>}
+      {summary && (
+        <>
+          <dl className="player-summary">
+            {Object.entries({
+              Played: summary.played,
+              Wins: summary.won,
+              Streak: summary.streak,
+              "Daily rank": rank ? "#" + rank : "—",
+            }).map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div>
+            <strong>Achievements</strong>
+            {summary.awards.length ? (
+              <ul>
+                {summary.awards.map((a) => (
+                  <li key={a}>
+                    <Trophy />
+                    {a}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <small>Win a daily puzzle to earn your first achievement.</small>
+            )}
+          </div>
+        </>
+      )}
+      <div className="member-links">
+        <button onClick={() => open("Statistics")}>View statistics</button>
+        <button
+          disabled={busy}
+          onClick={async () => {
+            pending(true);
+            try {
+              await api("logout", {});
+              location.href = "/";
+            } catch (e) {
+              report((e as Error).message);
+              pending(false);
+            }
+          }}
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+  );
+}
 export function Account({ stats }: { stats: boolean }) {
+  return stats ? <Statistics /> : <PlayerProfile />;
+}
+function Statistics() {
   const [x, X] = useState<Profile>(),
     [msg, M] = useState("Loading…");
   useEffect(() => {
-    api(stats ? "stats" : "profile", {})
+    api("stats", {})
       .then(X)
       .catch((e) => M(e.message));
-  }, [stats]);
+  }, []);
   if (!x) return <p>{msg}</p>;
-  if (!stats)
-    return (
-      <article>
-        <h2>{x.name}</h2>
-        {x.verified ? (
-          <button
-            className="secondary"
-            onClick={async () => {
-              await api("logout", {});
-              location.href = "/";
-            }}
-          >
-            Sign out
-          </button>
-        ) : (
-          <>
-            <p>
-              Guest progress lives with this browser session. Sign in for public
-              rankings. An existing account’s attempt takes priority over
-              today’s guest attempt.
-            </p>
-            {x.google ? (
-              <a href="/api/v1/login">Continue with Google</a>
-            ) : (
-              <small>
-                Sign-in is currently unavailable. You can keep playing as a
-                guest.
-              </small>
-            )}
-          </>
-        )}
-      </article>
-    );
   const {
     rank,
     played,
@@ -179,6 +349,7 @@ type Row = {
   duration: number;
 };
 export function Board() {
+  const { player } = usePlayer();
   const [period, P] = useState("daily"),
     [page, N] = useState(0),
     [q, Q] = useState(""),
@@ -218,7 +389,7 @@ export function Board() {
       clearTimeout(t);
       keep = false;
     };
-  }, [period, q, page]);
+  }, [period, q, page, player?.verified ? player.name : ""]);
   function row(x: Row) {
     return (
       <div key={x.name} className="standing" data-mine={x.mine}>
@@ -229,17 +400,20 @@ export function Board() {
         >
           {x.rank <= 3 && <Trophy />}#{x.rank}
         </span>
-        <div>
-          <b>
-            {x.name}
-            {x.mine && <em> You</em>}
-          </b>
-          <small>
-            {period === "daily"
-              ? x.misses + " missed · " + x.extras + " extra clues"
-              : x.games + " counted · " + x.average + " avg"}{" "}
-            · {(x.duration / 1000).toFixed(1)}s
-          </small>
+        <div className="board-player">
+          <Avatar name={x.name} />
+          <div>
+            <b>
+              {x.name}
+              {x.mine && <em> You</em>}
+            </b>
+            <small>
+              {period === "daily"
+                ? x.misses + " missed · " + x.extras + " extra clues"
+                : x.games + " counted · " + x.average + " avg"}{" "}
+              · {(x.duration / 1000).toFixed(1)}s
+            </small>
+          </div>
         </div>
         <strong>
           {x.score.toLocaleString("en-US")}
@@ -285,6 +459,7 @@ export function Board() {
           </div>
         </div>
       )}
+      {b?.personal && <JoinPrompt />}
       <label className="entry">
         <Search />
         <input

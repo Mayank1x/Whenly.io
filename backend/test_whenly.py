@@ -351,3 +351,35 @@ def test_serverless_schedule(monkeypatch):
         # The fixture includes the previous seven days.
         main.ensure_schedule(db, today - timedelta(days=7))
         assert calls == [True]
+
+
+def test_username_and_guest_identity():
+    from main import digest
+
+    a, b = client(), client()
+    for c in (a, b):
+        assert not c.get("identity").json()["verified"]
+        assert not c.cookies.get("whenly")
+        assert c.post("profile").json()["name"] == "Guest player"
+        assert c.post("profile/name", json={"name": "Atlas"}).status_code == 403
+        with DB.begin() as db:
+            session = db.get(Session, digest(c.cookies["whenly"]))
+            u = db.get(User, session.user)
+            link(db, u, uid())
+        assert c.get("identity").json()["needsName"]
+    for invalid in ("a", "bad name", "Admin", "Reader012345abcdef", "x" * 21):
+        assert a.post("profile/name", json={"name": invalid}).status_code == 400
+    with DB.begin() as db:
+        session = db.get(Session, digest(a.cookies["whenly"]))
+        game = daily(db, db.get(User, session.user), now())
+        game.finished, game.duration, game.score = True, 10000, 840
+    assert a.post("board").json()["me"]["name"].startswith("Player ")
+    assert a.post("profile/name", json={"name": "Map_42"}).json()["name"] == "Map_42"
+    assert b.post("profile/name", json={"name": "map_42"}).status_code == 409
+    assert a.post("profile/name", json={"name": "MAP_42"}).status_code == 200
+    assert not a.get("identity").json()["needsName"]
+    assert a.get("identity").json()["name"] == "MAP_42"
+    me = a.post("board?search=map_42").json()["rows"][0]
+    assert me["name"] == "MAP_42" and me["mine"] and me["score"] == 840
+    assert a.post("logout").status_code == 200
+    assert not a.get("identity").json()["verified"]

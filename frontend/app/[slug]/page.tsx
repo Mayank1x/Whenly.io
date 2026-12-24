@@ -100,7 +100,9 @@ export default async function Public({ params }: Props) {
               A session cookie connects your browser to your games for up to 90
               days. We store guesses, revealed clues, times, scores, challenges
               and reports. Google sign-in adds a provider identifier and
-              publishes a generated username with competitive results.
+              publishes your leaderboard name with competitive results. You can
+              replace the default name in your profile. Choose a name you’re
+              comfortable sharing publicly.
             </p>
             <p>
               Anyone with a private challenge link can see the challenger’s

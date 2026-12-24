@@ -115,7 +115,9 @@ def leaderboard(db, u, t, period, search, page):
         limit = 25
     sql = text("""
     WITH games AS (
-     SELECT u.id,u.name,u.verified,a.score,a.misses,a.extras,a.duration,
+     SELECT u.id, CASE WHEN u.name ~ '^Reader[0-9a-f]{12}$'
+       THEN 'Player ' || right(u.name,6) ELSE u.name END AS name,
+       u.verified,a.score,a.misses,a.extras,a.duration,
       row_number() over(partition by u.id order by score desc,misses,extras,duration,ranked_day) as best
      FROM game_attempts a JOIN users u ON u.id=a."user"
      WHERE (u.verified OR u.id=:me) AND a.finished AND a.ranked_day>=:start AND a.ranked_day<:end

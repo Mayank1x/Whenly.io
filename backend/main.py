@@ -1,3 +1,4 @@
+import re
 import hashlib, time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -6,6 +7,7 @@ from fastapi import FastAPI, Request, Response, Depends, Query, APIRouter
 from fastapi.responses import RedirectResponse, JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from game import *
 from content import schedule, practice_editions
@@ -191,7 +193,7 @@ async def callback(req: Request, db=Depends(transaction)):
     u = db.query(User).filter_by(id=s.user).with_for_update().one()
     account = link(db, u, info["sub"])
     db.delete(s)
-    res = RedirectResponse(URL)
+    res = RedirectResponse(URL + ("/#choose-name" if generated(account.name) else ""))
     issue(db, account, res)
     return res
 
@@ -203,9 +205,69 @@ def logout(req: Request, res: Response, db=Depends(transaction)):
     return {"ok": True}
 
 
+def generated(name):
+    return bool(re.fullmatch(r"Reader[0-9a-f]{12}", name))
+
+
+def identity(u):
+    if not u or not u.verified:
+        return dict(verified=False, name="Guest player", google=google, needsName=False)
+    auto = generated(u.name)
+    return dict(
+        verified=True,
+        google=google,
+        needsName=auto,
+        name="Player " + u.name[-6:] if auto else u.name,
+    )
+
+
+@router.get("/identity")
+def current_identity(req: Request, db=Depends(transaction)):
+    # Header reads must not create a second guest session alongside the game.
+    token = req.cookies.get("whenly")
+    session = db.get(Session, digest(token)) if token else None
+    user = db.get(User, session.user) if session and session.expires > now() else None
+    return identity(user)
+
+
 @router.post("/profile")
 def profile(u=Depends(player)):
-    return dict(verified=u.verified, name=u.name, google=google)
+    return identity(u)
+
+
+class Username(Strict):
+    name: str = Field(max_length=64)
+
+
+@router.post("/profile/name")
+def rename(body: Username, db=Depends(transaction), u=Depends(player)):
+    check(u.verified, "Sign in to choose a public name.", 403)
+    name = body.name.strip()
+    check(
+        re.fullmatch("[A-Za-z][A-Za-z0-9_]{2,19}", name),
+        "Use 3–20 letters, numbers or underscores. Start with a letter.",
+        400,
+    )
+    check(
+        not generated(name)
+        and name.lower() not in {"admin", "whenly", "support", "moderator"},
+        "Choose a different username.",
+        400,
+    )
+    # Serialize claims for the same spelling across serverless instances.
+    db.execute(
+        text("select pg_advisory_xact_lock(871005, hashtext(:key))"),
+        {"key": name.lower()},
+    )
+    taken = (
+        db.query(User.id)
+        .filter(User.id != u.id, func.lower(User.name) == name.lower())
+        .first()
+    )
+    check(not taken, "That username is taken. Try another.", 409)
+    u.name = name
+    db.flush()
+    return identity(u)
 
 
 @router.get("/health")
