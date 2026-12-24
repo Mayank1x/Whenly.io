@@ -14,6 +14,7 @@ class Year(Strict):
 
 class Category(Strict):
     category: int = Field(ge=0, le=7)
+    step: int = Field(0, ge=0, le=7)
 
 
 class Note(Category):
@@ -33,6 +34,9 @@ class Active(BaseModel):
     guesses: list[dict]
     score: int
     opponent: int | None = None
+    topic: int | None = None
+    recent: bool | None = None
+    era: str | None = None
 
 
 class Completed(Active):
@@ -91,16 +95,25 @@ def start(db, u, p, mode, t, key=None):
     )
     db.add(a)
     db.flush()
-    first = db.query(Clue).filter_by(puzzle=p, position=0).one()
+    first = db.query(Clue).filter_by(puzzle=p)
+    if mode.startswith("topic:"):
+        first = first.filter_by(category=int(mode.split(":")[1])).one()
+    else:
+        first = first.filter_by(position=0).one()
     db.add(Reveal(attempt=a.id, clue=first.id, pos=0))
     db.flush()
     return a
 
 
 def daily(db, u, t):
-    d = db.get(Daily, t.date())
+    d = (
+        db.query(Daily)
+        .join(Puzzle)
+        .filter(Daily.date == t.date(), Puzzle.verified)
+        .first()
+    )
     check(
-        d and db.get(Puzzle, d.id).verified,
+        d,
         "No validated puzzle is scheduled. Please check back soon.",
         503,
     )
@@ -121,8 +134,38 @@ def load(db, u, aid, write=False):
     return a
 
 
-def reveal(db, a, k):
-    c = db.query(Clue).filter_by(puzzle=a.puzzle, category=k).one()
+def topic(a):
+    return int(a.mode.split(":")[1]) if a.mode.startswith("topic:") else None
+
+
+def reveal(db, a, k, step=0):
+    category = topic(a)
+    if category is not None:
+        check(k == category and 1 <= step <= 2, "Choose a clue in this category.", 422)
+        if step <= a.extras:
+            return
+        check(step == a.extras + 1, "Open the next clue first.", 409)
+        # A pack consists of three immutable mixed editions of the same year.
+        # Take just one matching event from each, even on friend challenges.
+        pack = db.get(Puzzle, a.puzzle)
+        other = (
+            db.query(Clue)
+            .join(Puzzle)
+            .filter(
+                Puzzle.pool == pack.pool,
+                Puzzle.verified,
+                Puzzle.year == pack.year,
+                Puzzle.id != pack.id,
+                Clue.category == k,
+            )
+            .order_by(Clue.id)
+            .limit(2)
+            .all()
+        )
+        check(len(other) == 2, "Clue unavailable.", 409)
+        c = other[step - 1]
+    else:
+        c = db.query(Clue).filter_by(puzzle=a.puzzle, category=k).one()
     if db.query(Reveal).filter_by(attempt=a.id, clue=c.id).first():
         return
     check(not a.finished, "This game has ended.", 409)
@@ -133,7 +176,7 @@ def reveal(db, a, k):
 
 def bounds(db, a):
     target = db.get(Puzzle, a.puzzle).year
-    low, high = 1900, a.date.year
+    low, high = (2000 if a.mode.endswith(":recent") else 1900), a.date.year
     guesses = []
     for g in db.query(Guess).filter_by(attempt=a.id).order_by(Guess.pos):
         if g.year < target:
@@ -156,15 +199,27 @@ def bounds(db, a):
 def guess(db, a, y, t):
     target, lo, hi, guesses = bounds(db, a)
     if any(g["year"] == y for g in guesses):
-        return
+        return target, lo, hi, guesses
     check(not a.finished, "This game has ended.", 409)
     check(lo <= y <= hi, f"Choose a year from {lo} to {hi}.", 422)
     db.add(Guess(attempt=a.id, year=y, pos=len(guesses)))
+    guesses.append(
+        dict(
+            year=y,
+            hint="Correct" if y == target else "Earlier" if y > target else "Later",
+        )
+    )
+    if y < target:
+        lo = y + 1
+    if y > target:
+        hi = y - 1
     a.misses += int(y != target)
     a.score = points(a.extras, a.misses)
     if y == target or a.misses == 5:
         a.finished = True
         a.duration = max(0, int((t - a.started).total_seconds() * 1000))
+
+    return target, lo, hi, guesses
 
 
 def visible(db, a):
@@ -177,11 +232,25 @@ def visible(db, a):
     )
 
 
-def response(db, a, t, opponent=None):
-    target, lo, hi, gs = bounds(db, a)
+def response(db, a, t, opponent=None, state=None):
+    target, lo, hi, gs = state or bounds(db, a)
+    category = topic(a)
+    era = None
+    if a.misses and not a.finished:
+        # Help after the first miss, preserving the original valid input bounds.
+        span = 20 if a.misses == 1 else 10
+        begin = target // span * span
+        if begin + span - 1 > a.date.year:
+            begin = max(1900, a.date.year - span + 1)
+        left, right = max(lo, begin), min(hi, begin + span - 1)
+        if left < right:
+            era = f"{left}–{right}"
     obj = dict(
         id=a.id,
-        mode=a.mode,
+        mode="category" if category is not None else a.mode,
+        topic=category,
+        recent=a.mode.endswith(":recent") if category is not None else None,
+        era=era,
         number=(a.date - DateClass(2026, 1, 1)).days + 1,
         date=str(a.date),
         max=a.date.year,

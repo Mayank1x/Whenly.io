@@ -17,6 +17,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function Public({ params }: Props) {
   const { slug } = await params;
   if (!routes.includes(slug)) notFound();
+  if (slug === "categories") return <Game practice categories />;
   if (slug === "practice") return <Game practice />;
   if (slug === "leaderboard")
     return (

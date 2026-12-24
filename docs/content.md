@@ -43,3 +43,11 @@ Run in backend with a private database role. There is no public admin route.
 | retire FACT_ID | Withdraw a bad version and regenerate affected upcoming puzzles. Wait for a live puzzle to close first |
 
 Import a correction under a new ID and retire the old version. Only the one-time legacy conversion in expand edits today's published clues in place. Do not run the original init again after retiring bundled content. Keep anonymised notes on corrections. Year summaries are available only for closed puzzles and are deliberately excluded from search indexing until longer original articles exist.
+
+## Category rounds and expanded sources
+
+The additional events in data/extra.csv come from dated film, music, sport and device tables. Each row has a source URL. Rebuild offline with data/extra.py after saving the referenced pages as .cache/new-sources/<article_slug>.html. The parser uses Beautiful Soup and compares normalized subjects against the older datasets. Review any changed source table layouts before importing. The source snapshots are not required for gameplay.
+
+Mixed practice and category rounds use three verified collection puzzles per year. Category rounds take one event in the chosen subject from each edition. A separate mode on the attempt preserves subject and range for replays and challenges. New collections are generated on first use. Keep the three edition IDs stable for existing attempts. For a content refresh, version the collection and retain the old version for active links.
+
+The default category range starts at 2000. Players can also select all years. After a miss the game suggests a twenty-year interval, narrowing to ten years after a second miss. The hint respects previous guesses and does not cost extra points.

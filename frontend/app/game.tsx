@@ -48,6 +48,9 @@ const icons = [
 export type GameData = {
   id: string;
   mode: string;
+  topic?: number;
+  recent?: boolean;
+  era?: string;
   date: string;
   number: number;
   max: number;
@@ -58,6 +61,7 @@ export type GameData = {
   clues: { category: number; text: string }[];
   guesses: { year: number; hint: string }[];
   result?: {
+    week?: { day: string; score: number | null }[];
     year: number;
     title: string;
     duration: number;
@@ -92,9 +96,11 @@ export function Counter({ value }: { value: string }) {
 }
 export default function Game({
   practice = false,
+  categories = false,
   token = "",
 }: {
   practice?: boolean;
+  categories?: boolean;
   token?: string;
 }) {
   const [g, G] = useState<GameData>(),
@@ -105,6 +111,9 @@ export default function Game({
     [help, showHelp] = useState(false),
     [report, R] = useState(""),
     [choose, C] = useState(practice);
+  const saveKey = categories ? "whenlyCategoryRound" : "sameYearPractice";
+  const [recent, setRecent] = useState(true);
+  const [pending, setPending] = useState<string>("");
   const [sound, setSound] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   useEffect(() => {
@@ -138,18 +147,30 @@ export default function Game({
       tone.stop(t + 0.35);
     });
   }
+  const sequence = useRef(0);
   const lock = useRef(false),
     input = useRef<HTMLInputElement>(null);
   async function run(path: string, body?: object, silent = false) {
     if (lock.current) return;
+    const current = ++sequence.current;
     if (sound && !silent && /\/(guess|clue)$/.test(path)) prepareAudio();
-    lock.current = true;
+    if (!silent) lock.current = true;
     if (!silent) {
       B(true);
+      setPending(path.split("/").pop() || "");
       E("");
     }
     try {
       const data: GameData = await api(path, body);
+      if (
+        silent &&
+        (current !== sequence.current ||
+          lock.current ||
+          data.id !== g?.id ||
+          data.clues.length < g.clues.length ||
+          data.guesses.length < g.guesses.length)
+      )
+        return;
       if (!silent) {
         if (path === "daily")
           track(
@@ -182,9 +203,10 @@ export default function Game({
           if (data.result) track(data.score ? "completed" : "failed");
         }
       }
+      if (categories && data.topic != null) setRecent(!!data.recent);
       if (practice) {
         try {
-          sessionStorage.sameYearPractice = data.id;
+          sessionStorage.setItem(saveKey, data.id);
         } catch {
           /* Progress still lives on the server. */
         }
@@ -213,13 +235,21 @@ export default function Game({
             block.scrollIntoView({ block: "start" });
         });
       }
-      if (!silent && !data.result && path.endsWith("guess"))
+      if (
+        !silent &&
+        !data.result &&
+        path.endsWith("guess") &&
+        window.innerWidth > 760
+      )
         input.current?.focus();
     } catch (e) {
-      E((e as Error).message);
+      if (!silent) E((e as Error).message);
     } finally {
-      B(false);
-      lock.current = false;
+      if (!silent) {
+        setPending("");
+        B(false);
+        lock.current = false;
+      }
     }
   }
   function start() {
@@ -235,7 +265,7 @@ export default function Game({
     if (!practice) void start();
     else {
       try {
-        const saved = sessionStorage.sameYearPractice;
+        const saved = sessionStorage.getItem(saveKey);
         if (saved) void run("games/" + saved);
       } catch {}
     }
@@ -243,6 +273,7 @@ export default function Game({
   useEffect(() => {
     if (!g || choose) return;
     const sync = () => {
+      if (lock.current || g.result) return;
       if (!document.hidden)
         void run(
           g.mode === "daily" && !token ? "daily" : "games/" + g.id,
@@ -250,7 +281,7 @@ export default function Game({
           true,
         );
     };
-    const interval = setInterval(sync, 30000);
+
     window.addEventListener("focus", sync);
     const timer =
       g.mode === "daily" && !token
@@ -258,7 +289,7 @@ export default function Game({
         : undefined;
     return () => {
       clearTimeout(timer);
-      clearInterval(interval);
+
       window.removeEventListener("focus", sync);
     };
   }, [g, choose]);
@@ -271,7 +302,69 @@ export default function Game({
     return (
       <main className="play choose">
         <div className="desk">
-          <Practice busy={busy} play={(range) => run("practice", range)} />
+          {categories ? (
+            <section className="topic-picker">
+              <h1>Choose a category</h1>
+              <p>
+                One year. Three clues from your favorite subject. Play as often
+                as you like.
+              </p>
+              <div
+                className="periods category-eras"
+                role="group"
+                aria-label="Year range"
+              >
+                <button
+                  disabled={busy}
+                  aria-pressed={recent}
+                  aria-current={recent}
+                  onClick={() => setRecent(true)}
+                >
+                  2000 onward
+                </button>
+                <button
+                  disabled={busy}
+                  aria-pressed={!recent}
+                  aria-current={!recent}
+                  onClick={() => setRecent(false)}
+                >
+                  All years
+                </button>
+              </div>
+              <div className="topic-list">
+                {names.map((name, k) => {
+                  const Icon = icons[k];
+                  return (
+                    <button
+                      data-topic={k}
+                      disabled={busy}
+                      key={name}
+                      onClick={() =>
+                        run("practice", {
+                          key: crypto.randomUUID(),
+                          topic: k,
+                          low: recent ? 2000 : 1900,
+                        })
+                      }
+                    >
+                      <span>
+                        <Icon />
+                      </span>
+                      {name}
+                      <ChevronRight />
+                    </button>
+                  );
+                })}
+              </div>
+              <small role="status">
+                {busy
+                  ? "Finding your next puzzle…"
+                  : "Your daily score and streak stay the same."}
+              </small>
+            </section>
+          ) : (
+            <Practice busy={busy} play={(range) => run("practice", range)} />
+          )}
           {warning}
           <Ad placement="below" />
           <Ad placement="rail" />
@@ -281,13 +374,28 @@ export default function Game({
   if (!g)
     return (
       <main role="status" className="play">
-        <div className="panorama">
-          <h1>Whenly</h1>
-          <Counter value="????" />
+        <div className="desk loading-round">
+          {warning || (
+            <>
+              <h1>Guess the year</h1>
+              <div className="skeleton">Loading clues…</div>
+            </>
+          )}
         </div>
-        {warning || "Opening the puzzle…"}
       </main>
     );
+  const changeMode = () => {
+    sequence.current++;
+    try {
+      sessionStorage.removeItem(saveKey);
+    } catch {}
+    C(true);
+    G(undefined);
+    Y("");
+    E("");
+    I(0);
+  };
+  const topic = g.topic;
   const clue = g.clues[index] || g.clues[0],
     Icon = icons[clue.category],
     last = g.guesses.at(-1),
@@ -311,13 +419,22 @@ export default function Game({
     <main className="play">
       <div className="panorama">
         <h1>
-          {g.mode === "daily"
-            ? "Daily puzzle #" + g.number
-            : g.mode === "practice"
-              ? "Practice"
-              : "Challenge"}
+          {topic != null
+            ? names[topic] + " only"
+            : g.mode === "daily"
+              ? "Daily puzzle #" + g.number
+              : g.mode === "practice"
+                ? "Practice"
+                : "Challenge"}
           <span>{date}</span>
         </h1>
+        <h2 className="game-title">
+          {result
+            ? g.score
+              ? "You got it!"
+              : "The year was"
+            : "Guess the year"}
+        </h2>
         <div className="meta">
           <div className="points">
             <small>{result ? "Final score" : "Score"}</small>
@@ -325,7 +442,13 @@ export default function Game({
               {g.score.toLocaleString("en-US")}
             </b>
           </div>
-          <Counter value={String(result?.year || last?.year || "????")} />
+          <Counter
+            value={String(
+              result?.year ||
+                (year ? year.padEnd(4, "?") : last?.year) ||
+                "????",
+            )}
+          />
           <div className="attempts">
             <small>{result ? "Guesses used" : "Guesses left"}</small>
             <b>
@@ -361,17 +484,28 @@ export default function Game({
         {result ? (
           <Result
             g={g}
-            again={() => {
-              try {
-                sessionStorage.removeItem("sameYearPractice");
-              } catch {}
-              C(true);
-              G(undefined);
-            }}
+            key={g.id}
+            topicName={topic != null ? names[topic] : undefined}
+            again={changeMode}
+            next={
+              categories && topic != null
+                ? () =>
+                    run("practice", {
+                      topic,
+                      key: crypto.randomUUID(),
+                      low: recent ? 2000 : 1900,
+                    })
+                : undefined
+            }
+            busy={busy}
           />
         ) : (
           <>
-            <section className="paper">
+            <section
+              className="paper"
+              aria-busy={busy}
+              data-topic={clue.category}
+            >
               <div className="excerpt">
                 <div className="row">
                   <strong>
@@ -389,7 +523,7 @@ export default function Game({
                         <ChevronLeft />
                       </button>
                     )}
-                    Clue {index + 1} of {g.clues.length}
+                    Clue {index + 1} of {topic != null ? 3 : 8}
                     {g.clues.length > 1 && (
                       <button
                         aria-label="Next clue"
@@ -401,21 +535,30 @@ export default function Game({
                   </div>
                 </div>
                 <p aria-live="polite">
-                  <span className="clue-reveal" key={clue.category}>
+                  <span className="clue-reveal" key={clue.text}>
                     {clue.text}
                   </span>
                 </p>
               </div>
               <div role="status" className="guess-direction">
-                {last && (
-                  <>
-                    {last.hint === "Earlier" ? <ArrowDown /> : <ArrowUp />}
-                    <strong className="clue-reveal" key={last.year}>
-                      {last.hint}
-                    </strong>{" "}
-                    than {last.year}
-                  </>
-                )}
+                {pending === "clue"
+                  ? "Revealing clue…"
+                  : pending === "guess"
+                    ? "Checking your guess…"
+                    : last && (
+                        <>
+                          {last.hint === "Earlier" ? (
+                            <ArrowDown />
+                          ) : (
+                            <ArrowUp />
+                          )}
+                          <strong className="clue-reveal" key={last.year}>
+                            {last.hint}
+                          </strong>{" "}
+                          than {last.year}
+                          {g.era && <span className="era">Try {g.era}</span>}
+                        </>
+                      )}
               </div>
               <form
                 className="guess"
@@ -458,50 +601,104 @@ export default function Game({
                 ))}
               </div>
             </section>
-            <div className="row index-title">
-              <h2>{g.clues.length === 8 ? "Your clues" : "Clue index"}</h2>
-              <small>{g.clues.length} of 8 revealed</small>
-            </div>
-            <div className="index-grid">
-              {names.map((name, k) => {
-                const J = icons[k],
-                  pos = g.clues.findIndex((x) => x.category === k);
-                return (
+            {topic != null ? (
+              <div className="topic-reveals">
+                {[0, 1, 2].map((step) => (
                   <button
+                    key={step}
                     className="category"
-                    data-open={pos >= 0}
-                    aria-label={
-                      name + (pos < 0 ? ", reveal for 60 points" : ", revealed")
-                    }
-                    aria-pressed={k === clue.category}
-                    key={name}
-                    disabled={busy}
+                    data-open={step < g.clues.length}
+                    aria-pressed={step === index}
+                    disabled={busy || step > g.clues.length}
                     onClick={() =>
-                      pos >= 0
-                        ? I(pos)
-                        : run("games/" + g.id + "/clue", { category: k })
+                      step < g.clues.length
+                        ? I(step)
+                        : run("games/" + g.id + "/clue", {
+                            category: topic,
+                            step,
+                          })
                     }
                   >
-                    <span className="topic-icon">
-                      <J />
-                    </span>
-                    <span className="topic-text">
-                      {name}
+                    <Icon />
+                    <span>
+                      Clue {step + 1}
                       <small>
-                        {pos < 0 ? (
-                          <>−60 pts</>
-                        ) : (
-                          <>
-                            <Check />
-                            {k === clue.category ? "Viewing" : "Revealed"}
-                          </>
-                        )}
+                        {step === index
+                          ? "Viewing"
+                          : step < g.clues.length
+                            ? "Revealed"
+                            : step === g.clues.length
+                              ? "−60 pts"
+                              : "Locked"}
                       </small>
                     </span>
                   </button>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="row index-title">
+                  <h2>{g.clues.length === 8 ? "Your clues" : "More clues"}</h2>
+                  <small>{g.clues.length} of 8 revealed</small>
+                </div>
+                <div className="index-grid">
+                  {names.map((name, k) => {
+                    const J = icons[k],
+                      pos = g.clues.findIndex((x) => x.category === k);
+                    return (
+                      <button
+                        className="category"
+                        data-topic={k}
+                        data-open={pos >= 0}
+                        aria-label={
+                          name +
+                          (pos < 0 ? ", reveal for 60 points" : ", revealed")
+                        }
+                        aria-pressed={k === clue.category}
+                        key={name}
+                        disabled={busy}
+                        onClick={() =>
+                          pos >= 0
+                            ? I(pos)
+                            : run("games/" + g.id + "/clue", { category: k })
+                        }
+                      >
+                        <span className="topic-icon">
+                          <J />
+                        </span>
+                        <span className="topic-text">
+                          {name}
+                          <small>
+                            {pos < 0 ? (
+                              <>−60 pts</>
+                            ) : (
+                              <>
+                                <Check />
+                                {k === clue.category ? "Viewing" : "Revealed"}
+                              </>
+                            )}
+                          </small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {practice ? (
+              <button
+                className="switch-mode"
+                disabled={busy}
+                onClick={changeMode}
+              >
+                <ChevronLeft />
+                {categories ? "Change category" : "Change era"}
+              </button>
+            ) : !token ? (
+              <a className="mode-link" href="/categories">
+                Play by category <ArrowRight />
+              </a>
+            ) : null}
             <div className="row bottom">
               <button onClick={() => showHelp(true)}>
                 <CircleHelp />
@@ -532,6 +729,7 @@ export default function Game({
             </div>
           </>
         )}
+        {result && warning}
         {help && (
           <Modal title="How to play" close={() => showHelp(false)}>
             <Rules />
@@ -548,6 +746,7 @@ export default function Game({
               try {
                 await api("games/" + g.id + "/report", {
                   category: clue.category,
+                  step: index,
                   note: report.trim(),
                 });
                 R("");

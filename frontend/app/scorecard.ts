@@ -10,7 +10,7 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
   const mark = new Image();
   mark.src = "/icon.svg";
   await mark.decode();
-  c.fillStyle = "#124535";
+  c.fillStyle = "#3455dc";
   c.fillRect(0, 0, width, height);
   c.translate(width / 2, height / 2);
   if (story) c.scale(1.25, 1.25);
@@ -43,7 +43,7 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
     c.fillText(text, 0, y, half * 2 - 60);
   };
   box(-half, top, half * 2, -2 * top, 24, "#ffffff");
-  c.fillStyle = "#99b8aa";
+  c.fillStyle = "#9eaff5";
   const ticks = story ? 15 : 25;
   for (let i = -ticks; i <= ticks; i++) {
     // Leave space for the wordmark between the two halves of the ruler.
@@ -51,24 +51,40 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
     const len = i % 5 === 0 ? 28 : 12;
     c.fillRect(i * 20 - 1, top + 58 - len / 2, 2, len);
   }
-  const green = "#144d3c",
-    ink = "#14382f",
-    rust = "#a64b22";
-  c.drawImage(mark, -162, top + 31, 54, 54);
+  const green = "#3455dc",
+    ink = "#14203c",
+    rust = "#425078";
+  c.drawImage(mark, -117, top + 31, 54, 54);
   c.save();
   c.translate(33, 0);
-  line("Whenly.fun", top + 76, 46, green, "Fraunces Variable");
+  line("Whenly", top + 76, 46, green, "DM Sans Variable");
   c.restore();
-  line(label, top + 124, 24, rust, "DM Sans Variable", 600);
-  if (story) line(g.result!.title, -290, 52, green, "Fraunces Variable");
+  line(
+    g.mode === "daily" && g.result?.streak
+      ? label + "   ·   " + g.result.streak + " day streak"
+      : label,
+    top + 124,
+    24,
+    rust,
+    "DM Sans Variable",
+    600,
+  );
+  if (story) line(g.result!.title, -290, 52, green, "DM Sans Variable");
   line(
     g.score.toLocaleString("en-US"),
     story ? -86 : -9,
     story ? 176 : 126,
     ink,
-    "Fraunces Variable",
+    "DM Sans Variable",
   );
-  line("Points out of 1,000", story ? -26 : 30, 22, green, "DM Sans Variable", 600);
+  line(
+    "Points out of 1,000",
+    story ? -26 : 30,
+    22,
+    green,
+    "DM Sans Variable",
+    600,
+  );
   const y = story ? 48 : 54;
   for (let i = 0; i < 5; i++) {
     const hint = g.guesses[i]?.hint,
@@ -79,7 +95,7 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
       64,
       64,
       14,
-      !hint ? "#e6e6dc" : hint === "Correct" ? green : "#f1cf91",
+      !hint ? "#edf1f9" : hint === "Correct" ? green : "#dce6ff",
     );
     if (hint) {
       c.save();
@@ -103,9 +119,9 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
     28,
     ink,
   );
-  if (story) line("Can you find the year?", 304, 38, rust, "Fraunces Variable");
+  if (story) line("Can you find the year?", 304, 38, rust, "DM Sans Variable");
   const sep = -top - (story ? 162 : 84);
-  c.strokeStyle = "#b6bdb1";
+  c.strokeStyle = "#c8d3f0";
   c.lineWidth = 2;
   c.setLineDash([9, 8]);
   c.beginPath();
@@ -114,14 +130,14 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
   c.stroke();
   line(
     story
-      ? "Play at Whenly.fun"
+      ? "Play Whenly"
       : g.score
-        ? "Beat my score at Whenly.fun"
-        : "Try this puzzle at Whenly.fun",
+        ? "Can you beat my score?"
+        : "Can you find the year?",
     -top - (story ? 65 : 31),
     story ? 40 : 30,
     green,
-    "Fraunces Variable",
+    "DM Sans Variable",
   );
   return canvas.toDataURL();
 }

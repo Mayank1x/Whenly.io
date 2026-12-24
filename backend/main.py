@@ -132,9 +132,17 @@ def issue(db, u, res):
 
 
 def player(req: Request, res: Response, db=Depends(transaction)):
-    s = db.get(Session, digest(req.cookies.get("whenly", "")))
-    if s and s.expires > now():
-        return db.query(User).filter_by(id=s.user).with_for_update().one()
+    token = req.cookies.get("whenly")
+    if token:
+        account = (
+            db.query(User)
+            .join(Session, Session.user == User.id)
+            .filter(Session.id == digest(token), Session.expires > now())
+            .with_for_update(of=User)
+            .first()
+        )
+        if account:
+            return account
     check(
         req.method == "POST" and not req.url.path.startswith("/api/v1/games/"),
         "Session expired. Reload to start a session.",
@@ -302,7 +310,7 @@ def resume(aid: str, db=Depends(transaction), u=Depends(player)):
 )
 def unlock(aid: str, body: Category, db=Depends(transaction), u=Depends(player)):
     a = load(db, u, aid, True)
-    reveal(db, a, body.category)
+    reveal(db, a, body.category, body.step)
     return response(db, a, now())
 
 
@@ -313,8 +321,9 @@ def unlock(aid: str, body: Category, db=Depends(transaction), u=Depends(player))
 )
 def submit(aid: str, body: Year, db=Depends(transaction), u=Depends(player)):
     a = load(db, u, aid, True)
-    guess(db, a, body.year, now())
-    return response(db, a, now())
+    t = now()
+    state = guess(db, a, body.year, t)
+    return response(db, a, t, state=state)
 
 
 @router.get("/games/{aid}/result", response_model=Completed)
@@ -349,6 +358,7 @@ def board(
 
 
 class Practice(Strict):
+    topic: int | None = Field(None, ge=0, le=7)
     low: int = Field(1900, ge=1900, le=9999)
     high: int = Field(9999, ge=1900, le=9999)
     key: str = Field(min_length=16, max_length=64)
@@ -362,6 +372,9 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     existing = db.query(Attempt).filter_by(user=u.id, request=body.key).first()
     if existing:
         return response(db, existing, t)
+    mode = "practice" if body.topic is None else f"topic:{body.topic}"
+    if body.topic is not None and body.low == 2000:
+        mode += ":recent"
     options = defaultdict(list)
     for pid, year in db.query(Puzzle.id, Puzzle.year).filter(
         Puzzle.pool == "practice",
@@ -374,20 +387,38 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     recent = (
         db.query(Puzzle.year)
         .join(Attempt, Attempt.puzzle == Puzzle.id)
-        .filter(Attempt.mode == "practice", Attempt.user == u.id)
+        .filter(Attempt.mode == mode, Attempt.user == u.id)
         .order_by(Attempt.started.desc())
         .limit(20)
     )
     for (prev,) in recent:
         if len(options) > 1:
             options.pop(prev, None)
-    year = secrets.choice(list(options))
-    editions = practice_editions(db, year, options[year])
+    if body.topic is not None:
+        # Prefer familiar, modern events, still rotating older rounds.
+        years = list(options)
+        year = (
+            secrets.choice([y for y in years if y >= 1980] or years)
+            if secrets.randbelow(4)
+            else secrets.choice(years)
+        )
+        editions = practice_editions(db, year, options[year], force=True)
+        check(len(editions) == 3, "Not enough distinct clues yet.", 422)
+        editions = [
+            r[0]
+            for r in db.query(Clue.puzzle)
+            .join(Fact, Fact.id == Clue.first)
+            .filter(Clue.puzzle.in_(editions), Clue.category == body.topic)
+            .order_by(Fact.difficulty, Clue.position, Clue.id)
+        ]
+    else:
+        year = secrets.choice(list(options))
+        editions = practice_editions(db, year, options[year], force=True)
     played = (
         db.query(Attempt.puzzle)
         .filter(
             Attempt.user == u.id,
-            Attempt.mode == "practice",
+            Attempt.mode == mode,
             Attempt.puzzle.in_(editions),
         )
         .order_by(Attempt.started.desc())
@@ -398,7 +429,16 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
         if pid in editions:
             editions.remove(pid)
     return response(
-        db, start(db, u, secrets.choice(editions), "practice", t, body.key), t
+        db,
+        start(
+            db,
+            u,
+            editions[0] if body.topic is not None else secrets.choice(editions),
+            mode,
+            t,
+            body.key,
+        ),
+        t,
     )
 
 
@@ -437,10 +477,14 @@ def join(token: str, db=Depends(transaction), u=Depends(player)):
     elif entry and db.get(Attempt, entry.attempt).user == u.id:
         a = db.get(Attempt, entry.attempt)
     elif entry:
-        a = start(db, u, src.puzzle, "challenge", t)
+        a = start(
+            db, u, src.puzzle, src.mode if topic(src) is not None else "challenge", t
+        )
         entry.attempt = a.id
     else:
-        a = start(db, u, src.puzzle, "challenge", t)
+        a = start(
+            db, u, src.puzzle, src.mode if topic(src) is not None else "challenge", t
+        )
         db.add(Participant(challenge=token, user=u.id, attempt=a.id))
     return response(db, a, t, src.score)
 
@@ -448,7 +492,14 @@ def join(token: str, db=Depends(transaction), u=Depends(player)):
 @router.post("/games/{aid}/report")
 def report(aid: str, body: Note, db=Depends(transaction), u=Depends(player)):
     a = load(db, u, aid)
-    c = next((c for c in visible(db, a) if c.category == body.category), None)
+    c = next(
+        (
+            c
+            for i, c in enumerate(visible(db, a))
+            if c.category == body.category and (topic(a) is None or i == body.step)
+        ),
+        None,
+    )
     check(c)
     if not db.query(Report).filter_by(attempt=a.id, clue=c.id).first():
         db.add(Report(attempt=a.id, clue=c.id, note=body.note))

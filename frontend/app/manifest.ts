@@ -1,7 +1,7 @@
 export default function manifest() {
   return {
-    name: "Whenly.fun · Daily history puzzle",
-    short_name: "Whenly.fun",
+    name: "Whenly · Daily history puzzle",
+    short_name: "Whenly",
     start_url: "/",
     display: "standalone" as const,
     background_color: "#ffffff",

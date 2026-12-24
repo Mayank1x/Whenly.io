@@ -16,7 +16,7 @@ export default function Card() {
         alignItems: "center",
         justifyContent: "center",
         background: "#ffffff",
-        color: "#21664e",
+        color: "#3657df",
         fontSize: 100,
       }}
     >
@@ -36,23 +36,13 @@ export default function Card() {
           style={{ marginRight: 20, transform: "rotate(-6deg)" }}
         />
         Whenly
-        <span
-          style={{
-            color: "#b44d23",
-            fontSize: 80,
-            fontStyle: "italic",
-            marginTop: 18,
-          }}
-        >
-          .fun
-        </span>
       </div>
       <div
         style={{
           display: "flex",
           margin: "30px",
           borderRadius: 10,
-          background: "#1c211f",
+          background: "#1a2542",
           color: "#f8f7f2",
           padding: "12px 46px",
         }}

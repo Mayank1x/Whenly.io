@@ -191,16 +191,21 @@ def capsule(db, year):
 
 
 def result(db, a, t, target):
+    daily_stats = stats(db, a.user, t) if a.ranked_day else None
     obj = {
         "year": target,
         "title": title(a.score),
         "duration": a.duration,
-        "streak": stats(db, a.user, t)["streak"],
+        "streak": daily_stats["streak"] if daily_stats else 0,
         "global": {},
         "percentile": None,
     }
     if not a.ranked_day:
         return obj
+    obj["week"] = [
+        dict(day=str(day), score=daily_stats["history"].get(str(day)))
+        for day in (t.date() - timedelta(days=i) for i in range(6, -1, -1))
+    ]
     clause = (Attempt.ranked_day == a.date, Attempt.finished == True)
     n, total, wins, perfect, below = (
         db.query(

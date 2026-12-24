@@ -2,7 +2,13 @@
 import { useState, useEffect } from "react";
 import { api, usePlayer, Avatar, JoinPrompt } from "./ui";
 import { Clock } from "./extras";
-import { Trophy, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Share2,
+  Trophy,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 type Values = Record<string, number | string>;
 type Profile = {
   verified: boolean;
@@ -350,6 +356,31 @@ type Row = {
 };
 export function Board() {
   const { player } = usePlayer();
+  const [notice, notify] = useState("");
+  async function shareRank() {
+    if (!b?.me) return;
+    const text =
+      "Whenly · " +
+      period +
+      " leaderboard\n#" +
+      b.me.rank +
+      " of " +
+      b.players +
+      " · " +
+      b.me.score.toLocaleString("en-US") +
+      " points\nThink you can beat me? " +
+      location.origin +
+      "/leaderboard";
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        notify("Rank copied");
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") notify(text);
+    }
+  }
   const [period, P] = useState("daily"),
     [page, N] = useState(0),
     [q, Q] = useState(""),
@@ -392,7 +423,12 @@ export function Board() {
   }, [period, q, page, player?.verified ? player.name : ""]);
   function row(x: Row) {
     return (
-      <div key={x.name} className="standing" data-mine={x.mine}>
+      <div
+        key={x.name}
+        className="standing"
+        data-top={x.rank <= 3 ? x.rank : undefined}
+        data-mine={x.mine}
+      >
         <span
           className="place"
           data-place={x.rank}
@@ -424,8 +460,8 @@ export function Board() {
   }
   return (
     <section className="panel board">
-      <div className="eyebrow">Global rankings</div>
       <h1 className="heading">Leaderboard</h1>
+      <p className="board-intro">See how your daily scores compare.</p>
       <div className="periods">
         {["daily", "weekly", "monthly"].map((p) => (
           <button
@@ -459,6 +495,14 @@ export function Board() {
           </div>
         </div>
       )}
+      {b?.me && (
+        <div className="rank-share">
+          <button onClick={shareRank}>
+            <Share2 /> Share my rank
+          </button>
+          <small role="status">{notice}</small>
+        </div>
+      )}
       {b?.personal && <JoinPrompt />}
       <label className="entry">
         <Search />
@@ -485,6 +529,13 @@ export function Board() {
               Resets in <Clock seconds={b.remaining} />
             </span>
           </p>
+          {b.rows.length > 0 && (
+            <div className="board-labels">
+              <span>Rank</span>
+              <span>Player</span>
+              <span>Points</span>
+            </div>
+          )}
           {b.rows.map(row)}
           {!b.rows.length && (
             <div className="empty">

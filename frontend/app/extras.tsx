@@ -39,7 +39,19 @@ import {
 } from "lucide-react";
 import { Ad, track } from "./optional";
 
-export function Result({ g, again }: { g: GameData; again: () => void }) {
+export function Result({
+  g,
+  again,
+  topicName,
+  next,
+  busy,
+}: {
+  g: GameData;
+  again: () => void;
+  topicName?: string;
+  next?: () => void;
+  busy: boolean;
+}) {
   const r = g.result!;
   const [url, U] = useState(""),
     [msg, M] = useState(""),
@@ -62,8 +74,9 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
   }, [g.id, g.mode, g.date]);
   const link =
     url || (typeof window === "undefined" ? "" : location.origin + "/");
-  const label =
-    g.mode === "daily"
+  const label = topicName
+    ? topicName + " only"
+    : g.mode === "daily"
       ? "Daily #" + g.number
       : g.mode === "practice"
         ? "Practice"
@@ -89,12 +102,13 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
       )
       .join("") + "⬜".repeat(5 - g.guesses.length);
   const text = [
-    "Whenly.fun " + label,
+    "Whenly · " + label,
     g.score.toLocaleString("en-US") +
       "/1,000 points · " +
       g.guesses.length +
       "/5 guesses",
     blocks,
+    ...(rank ? ["Daily rank #" + rank.rank + " of " + rank.players] : []),
     g.clues.length + (g.clues.length === 1 ? " clue used" : " clues used"),
     ...(g.mode === "daily" && r.streak ? [r.streak + "-day streak"] : []),
     "",
@@ -117,6 +131,18 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
   async function send() {
     if (!navigator.share) return copy(text);
     try {
+      if (cards[0] && navigator.canShare) {
+        const image = new File(
+          [await (await fetch(cards[0])).blob()],
+          "whenly.png",
+          { type: "image/png" },
+        );
+        if (navigator.canShare({ files: [image] })) {
+          await navigator.share({ files: [image], text });
+          track("shared");
+          return;
+        }
+      }
       await navigator.share({ text });
       track("shared");
     } catch (e) {
@@ -169,7 +195,7 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
         )}
         <dl className="results-grid">
           {[
-            ["Clues", g.clues.length + "/8"],
+            ["Clues", g.clues.length + (topicName ? "/3" : "/8")],
             ["Time", (r.duration / 1000).toFixed(1) + "s"],
             g.mode === "daily"
               ? ["Daily streak", r.streak]
@@ -247,6 +273,53 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
             Play again
           </button>
         )}
+        {topicName && (
+          <div className="next-mode">
+            {next && (
+              <button disabled={busy} className="primary" onClick={next}>
+                {busy ? "Loading…" : "Next " + topicName + " round"}{" "}
+                <ArrowRight />
+              </button>
+            )}
+            {next ? (
+              <button className="replay" onClick={again}>
+                All categories
+              </button>
+            ) : (
+              <a href="/categories">Play by category</a>
+            )}
+          </div>
+        )}
+        {g.mode === "daily" && r.week && (
+          <section className="week">
+            <h3>
+              {r.streak > 0
+                ? r.streak + " day" + (r.streak === 1 ? "" : "s") + " in a row"
+                : "Your last 7 days"}
+            </h3>
+            <div>
+              {r.week.map((d) => (
+                <span
+                  key={d.day}
+                  title={d.day + " · " + (d.score ?? "No game")}
+                >
+                  <small>
+                    {new Date(d.day + "T12:00Z").toLocaleDateString("en-US", {
+                      weekday: "short",
+                      timeZone: "UTC",
+                    })}
+                  </small>
+                  <b data-won={!!d.score}>
+                    {d.score ? <Check /> : d.score === 0 ? "×" : "–"}
+                  </b>
+                </span>
+              ))}
+            </div>
+            <a href="/categories">
+              Keep playing by category <ArrowRight />
+            </a>
+          </section>
+        )}
         <JoinPrompt />
         <small className="next-game">
           <Clock3 />
@@ -256,9 +329,7 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
       {g.mode === "daily" && (
         <section className="panel daily-summary">
           <h2>Daily results</h2>
-          <small>
-            Live until midnight UTC. Comparisons start at 20 finishes.
-          </small>
+          <small>Today’s players · resets at midnight UTC</small>
           <List data={r.global} />
         </section>
       )}
@@ -286,6 +357,9 @@ export function Result({ g, again }: { g: GameData; again: () => void }) {
             />
           )}
 
+          <p className="share-copy">
+            Your score and challenge link are ready. The year stays hidden.
+          </p>
           <div className="share-buttons">
             <button onClick={send} className="primary">
               <Share2 /> Share

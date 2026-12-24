@@ -222,7 +222,26 @@ def generate(facts, y, key, maximum, pool, last_used=None):
         return (
             last_used.get(event_key(f), -1),
             f.difficulty,
-            0 if f.id.startswith("Focus-") else 1,
+            (
+                0
+                if f.id.startswith("Focus-")
+                else (
+                    1
+                    if f.id.startswith(
+                        (
+                            "Extra-",
+                            "Cricket-",
+                            "Olympics-",
+                            "IPL-",
+                            "Film-",
+                            "F1-",
+                            "UEFA-",
+                        )
+                    )
+                    else 2
+                )
+            ),
+            len(incident_text(f)) // 48,
         )
 
     for group in groups:
@@ -351,12 +370,12 @@ def refresh_unpublished(db, *, include_today=False):
     return changed
 
 
-def practice_editions(db, year, originals):
+def practice_editions(db, year, originals, force=False):
     """Cache an easier set only for a requested year with a hard opener.
 
     The original puzzles remain playable through their attempt and challenge IDs.
     """
-    hard = (
+    hard = force or (
         db.query(Clue.id)
         .join(Fact, Fact.id == Clue.first)
         .filter(Clue.puzzle.in_(originals), Clue.position == 0, Fact.difficulty > 1)
@@ -364,9 +383,17 @@ def practice_editions(db, year, originals):
     )
     if not hard:
         return originals
+    pool = "collection" if force else "intro"
+    if force:
+        ready = [
+            p.id
+            for p in db.query(Puzzle.id).filter_by(pool=pool, year=year, verified=True)
+        ]
+        if len(ready) == 3:
+            return ready
     db.execute(text("select pg_advisory_xact_lock(871005, :year)"), {"year": year})
     existing = [
-        p.id for p in db.query(Puzzle).filter_by(year=year, pool="intro", verified=True)
+        p.id for p in db.query(Puzzle).filter_by(year=year, pool=pool, verified=True)
     ]
     if len(existing) == 3:
         return existing
@@ -377,8 +404,8 @@ def practice_editions(db, year, originals):
     planned = []
     used = {}
     for index in range(3):
-        item = generate(facts, year, f"practice{year}-{index}", year, "intro", used)
-        if not item or facts[item[1][0].first].difficulty != 1:
+        item = generate(facts, year, f"practice{year}-{index}", year, pool, used)
+        if not item or (not force and facts[item[1][0].first].difficulty != 1):
             return originals
         for clue in item[1]:
             key = event_key(facts[clue.first])

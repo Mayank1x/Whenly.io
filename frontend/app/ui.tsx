@@ -22,16 +22,21 @@ import {
   Palette,
 } from "lucide-react";
 export async function api(path: string, body?: unknown) {
-  const r = await fetch("/api/v1/" + path, {
-    cache: "no-store",
-    ...(body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Whenly": "1" },
-          body: JSON.stringify(body),
-        }),
-  });
+  const early = window as Window & { whenlyDaily?: Promise<Response | null> };
+  const pending = path === "daily" ? early.whenlyDaily : undefined;
+  if (pending) delete early.whenlyDaily;
+  const r =
+    (await pending) ??
+    (await fetch("/api/v1/" + path, {
+      cache: "no-store",
+      ...(body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Whenly": "1" },
+            body: JSON.stringify(body),
+          }),
+    }));
   const data = await r.json().catch(() => null);
   if (!r.ok || !data)
     throw Error(
@@ -83,12 +88,12 @@ export function Rules() {
         daily puzzle at midnight UTC.
       </p>
       <p>
-        All eight clues describe events from the same year. Your first clue is
-        free. Pick another category if you need a hint.
+        All clues come from one year. Daily and Practice offer eight subjects.
+        In Categories, pick one subject and get three clues just about it.
       </p>
       <p>
         You have five guesses. “Earlier” means go back in time. “Later” means
-        try a more recent year.
+        try a more recent year. After a miss you’ll also get an era hint.
       </p>
       <p>
         Start with 1,000 points. Each extra clue costs 60 and each miss costs
@@ -96,8 +101,8 @@ export function Rules() {
         reset and you score zero.
       </p>
       <p>
-        Time only breaks ties. Sign in to compete publicly. Practice never
-        changes your streak.
+        Time only breaks ties. Sign in to compete publicly. Practice and
+        Categories never changes your streak.
       </p>
     </article>
   );
@@ -167,19 +172,21 @@ export function PlayerShell({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
-  const sections = ["Daily", "Practice", "Leaderboard"].map((label, i) => {
-    const href = i ? "/" + label.toLowerCase() : "/";
-    return (
-      <a
-        key={href}
-        className="navlink"
-        href={href}
-        aria-current={path === href ? "page" : undefined}
-      >
-        {label}
-      </a>
-    );
-  });
+  const sections = ["Daily", "Categories", "Practice", "Leaderboard"].map(
+    (label, i) => {
+      const href = i ? "/" + label.toLowerCase() : "/";
+      return (
+        <a
+          key={href}
+          className="navlink"
+          href={href}
+          aria-current={path === href ? "page" : undefined}
+        >
+          {label}
+        </a>
+      );
+    },
+  );
   const themes = [
     { id: "light", label: "White", icon: Sun },
     { id: "parchment", label: "Parchment", icon: Palette },
@@ -191,11 +198,9 @@ export function PlayerShell({ children }: { children: ReactNode }) {
     <PlayerContext.Provider value={{ player, update, open: set }}>
       <header>
         <nav aria-label="Main navigation">
-          <a className="logo" href="/" aria-label="Whenly.fun home">
+          <a className="logo" href="/" aria-label="Whenly home">
             <img width="38" height="38" src="/icon.svg" alt="" />
-            <span>
-              Whenly<em>.fun</em>
-            </span>
+            <span>Whenly</span>
           </a>
           <div className="sections">{sections}</div>
           <div className="tools">

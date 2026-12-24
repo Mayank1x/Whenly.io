@@ -8,6 +8,7 @@ export const origin =
 export const routes = [
   "",
   "practice",
+  "categories",
   "leaderboard",
   "how-to-play",
   "archive",

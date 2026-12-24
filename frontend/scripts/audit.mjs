@@ -73,6 +73,25 @@ try {
       json: { ...(await response.json()), google: true },
     });
   });
+  await page.goto("/categories");
+  await snap(page, "categories");
+  await button("Sports").click();
+  await page.locator(".paper").waitFor();
+  for (const i of [1, 2]) {
+    await page.locator(".topic-reveals button").nth(i).click();
+    await page.locator(".topic-reveals [data-open=true]").nth(i).waitFor();
+    assert.equal(await page.locator(".excerpt strong").innerText(), "Sports");
+  }
+  await page.reload();
+  await page.locator(".topic-reveals [data-open=true]").nth(2).waitFor();
+  await snap(page, "sports");
+  assert.equal(await page.locator(".range span").first().innerText(), "2000");
+  await button("Change category").click();
+  await button("All years").click();
+  await button("Music").click();
+  await page.locator(".paper").waitFor();
+  assert.equal(await page.locator(".excerpt strong").innerText(), "Music");
+  assert.equal(await page.locator(".range span").first().innerText(), "1900");
   await page.goto("/practice");
   await page.locator(".eras span").last().click();
   await page
@@ -93,7 +112,7 @@ try {
     await page.keyboard.press("Escape");
   }
   await button("Menu").click();
-  assert.equal(await page.locator("dialog .navlink").count(), 3);
+  assert.equal(await page.locator("dialog .navlink").count(), 4);
   await page.keyboard.press("Escape");
   const opening = await page.locator(".clue-reveal").first().innerText();
   const points = () =>

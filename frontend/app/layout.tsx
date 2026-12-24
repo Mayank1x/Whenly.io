@@ -1,5 +1,5 @@
 import "@fontsource-variable/dm-sans/index.css";
-import "@fontsource-variable/fraunces/index.css";
+
 import "./atlas.css";
 import { PlayerShell } from "./ui";
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -14,7 +14,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         />
         <PlayerShell>{children}</PlayerShell>
         <footer>
-          <span>Whenly.fun</span>
+          <span>Whenly</span>
           {[
             "How to play",
             "Archive",
@@ -33,7 +33,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 import { base } from "./site";
-const title = "Whenly.fun · Guess the year",
+const title = "Whenly · Guess the year",
   description =
     "You know what happened. But when? Use historical clues to deduce the mystery year in five guesses. A new puzzle every day.";
 export const metadata = {

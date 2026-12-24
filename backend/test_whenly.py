@@ -29,6 +29,7 @@ def isolated():
             ingest(db, ROOT / "data/incidents.csv")
             ingest(db, ROOT / "data/annual.csv")
             ingest(db, ROOT / "data/highlights.csv")
+            ingest(db, ROOT / "data/extra.csv")
             facts = catalog(db)
             for i in range(8):
                 d = now().date() - timedelta(days=i)
@@ -383,3 +384,49 @@ def test_username_and_guest_identity():
     assert me["name"] == "MAP_42" and me["mine"] and me["score"] == 840
     assert a.post("logout").status_code == 200
     assert not a.get("identity").json()["verified"]
+
+
+def test_topic_round():
+    for topic_id in range(8):
+        c = client()
+        body = {"topic": topic_id, "key": uid(), "low": 2001, "high": 2001}
+        a = c.post("practice", json=body).json()
+        assert a["topic"] == topic_id and a["mode"] == "category" and "result" not in a
+        path = "games/" + a["id"]
+        assert (
+            c.post(
+                path + "/clue", json={"category": (topic_id + 1) % 8, "step": 1}
+            ).status_code
+            == 422
+        )
+        for step in [1, 1, 2]:
+            data = c.post(
+                path + "/clue", json={"category": topic_id, "step": step}
+            ).json()
+            assert data["score"] == 1000 - 60 * step
+            assert len(set(x["text"] for x in data["clues"])) == step + 1
+            assert all(
+                x["category"] == topic_id and "2001" not in x["text"]
+                for x in data["clues"]
+            )
+        miss = c.post(path + "/guess", json={"year": 1980}).json()
+        assert miss["era"] == "2000–2019" and miss["guesses"][0]["hint"] == "Later"
+        assert c.post(path + "/guess", json={"year": 2001}).json()["score"] == 780
+        assert c.post("stats").json()["played"] == 0
+        token = c.post(path + "/challenge").json()["token"]
+        other = client().post("challenges/" + token).json()
+        assert other["topic"] == topic_id and other["clues"] == a["clues"]
+
+
+def test_recent_category_limits_and_daily_history():
+    c = client()
+    a = c.post("practice", json={"topic": 0, "key": uid(), "low": 2000}).json()
+    assert a["low"] == 2000 and a["recent"] and a["topic"] == 0
+    path = "games/" + a["id"]
+    assert c.post(path + "/guess", json={"year": 1999}).status_code == 422
+    assert c.get(path).json()["low"] == 2000
+    daily_round = c.post("daily").json()
+    win = c.post("games/" + daily_round["id"] + "/guess", json={"year": 1980}).json()
+    assert len(win["result"]["week"]) == 7
+    assert win["result"]["week"][-1] == {"day": win["date"], "score": 1000}
+    assert win["result"]["streak"] == 1
