@@ -5,12 +5,27 @@ import { Board } from "../account";
 import { routes, archive } from "../site";
 import { Consent } from "../optional";
 type Props = { params: Promise<{ slug: string }> };
+const pages: Record<string, [string, string]> = {
+  practice: ["Guess the Year Practice", "Choose a year range and play unlimited history trivia rounds with mixed clues. Practice without affecting your daily streak."],
+  categories: ["History Quiz by Category", "Guess the year using three clues from one subject. Choose sports, movies, music, science, technology, pop culture, the economy or world events."],
+  leaderboard: ["Daily Leaderboard", "Compare your daily Whenly score with other players. See who solved the three mystery years with the most points."],
+  "how-to-play": ["How to Play Whenly", "Learn how to guess the year, use earlier and later hints, earn up to 3,000 points and keep your daily streak going."],
+  archive: ["Daily History Quiz Archive", "Explore past Whenly puzzles by date and revisit the events behind each mystery year."],
+  about: ["About Whenly", "Discover how Whenly turns real events into a daily guess the year game and where the historical clues come from."],
+  privacy: ["Privacy Policy", "Learn what Whenly stores about your gameplay and account, and manage your privacy choices."],
+  terms: ["Terms of Use", "Read the rules for playing Whenly and participating in the public leaderboard."],
+  contact: ["Contact Whenly", "Report an incorrect clue, flag a technical problem or send feedback about the daily history quiz."],
+};
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
+  if (!Object.hasOwn(pages, slug)) notFound();
+  const [label, description] = pages[slug];
+  const title = label.endsWith("Whenly") ? label : label + " | Whenly";
   return {
-    title:
-      slug.replaceAll("-", " ").replace(/\b\w/g, (c) => c.toUpperCase()) +
-      " · Whenly",
+    title,
+    description,
+    openGraph: { title, description, siteName: "Whenly", url: "/" + slug, type: "website" },
+    twitter: { title, description, card: "summary_large_image" },
     alternates: { canonical: "/" + slug },
   };
 }

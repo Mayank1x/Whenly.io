@@ -11,6 +11,24 @@
   --card: #fff;
   --on: #fff;
 }
+.game-guide {
+  width: min(708px, 100% - 40px);
+  margin: 32px auto;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.game-guide h2 {
+  font-size: 19px;
+  font-weight: 700;
+}
+.game-guide p {
+  margin-top: 8px;
+}
+.game-guide a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .ad {
   position: relative;
   left: 50%;

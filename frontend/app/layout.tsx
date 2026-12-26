@@ -33,15 +33,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 import { base } from "./site";
-const title = "Whenly · Guess the year",
+const title = "Whenly – Daily Guess the Year Game",
   description =
-    "You know what happened. But when? Solve three mystery years with five guesses per round. A new set every day.";
+    "Play Whenly, a free daily history quiz. Guess three mystery years from clues about world events, music, movies and sports, or practice by category.";
 export const metadata = {
   metadataBase: new URL(base),
   title,
   description,
   icons: { icon: "/icon.svg" },
   alternates: { canonical: "/" },
-  openGraph: { title, description, type: "website" },
+  openGraph: { title, description, type: "website", siteName: "Whenly", url: base },
   twitter: { card: "summary_large_image", title, description },
 };
