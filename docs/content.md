@@ -51,3 +51,20 @@ The additional events in data/extra.csv come from dated film, music, sport and d
 Mixed practice and category rounds use three verified collection puzzles per year. Category rounds take one event in the chosen subject from each edition. A separate mode on the attempt preserves subject and range for replays and challenges. New collections are generated on first use. Keep the three edition IDs stable for existing attempts. For a content refresh, version the collection and retain the old version for active links.
 
 The default category range starts at 2000. Players can also select all years. After a miss the game suggests a twenty-year interval, narrowing to ten years after a second miss. The hint respects previous guesses and does not cost extra points.
+
+## Extended library
+
+For a repeated year in the same practice mode, the API alternates collection and library packs. Each contains three immutable puzzles. The second pack removes previously used subjects where enough events exist. Daily scheduling uses the combined fact catalog for new dates. Existing attempts and scheduled dates retain their original clues.
+
+To rebuild from cached sources run data/annual.py --extended and data/extra.py --extended, then data/library.py. The latter reads .cache/nobel-latest.json from https://api.nobelprize.org/2.1/nobelPrizes?limit=1000 and cached Wikipedia singles finals tables for the French Open (both draws) and Australian Open (women). The output is a snapshot. Review changes before import.
+
+Run this in the private Supabase SQL editor to count active player IDs. Guest cookies, tests and bots can count separately. The five-minute measure includes starts, new guesses and clue unlocks, excluding idle tabs. Earlier attempts without an action timestamp use their start time.
+
+```sql
+select now() as sampled_at,
+ count(distinct "user") filter (where coalesce(last_action, started) >= now()-interval '5 minutes') as playing_5m,
+ count(distinct "user") as playing_24h,
+ count(distinct "user") filter (where misses > 0 or extras > 0 or score > 0 and finished) as engaged_24h
+from game_attempts
+where coalesce(last_action, started) >= now()-interval '24 hours';
+```

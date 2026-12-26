@@ -151,7 +151,13 @@ export function PlayerShell({ children }: { children: ReactNode }) {
   useEffect(() => T(document.documentElement.dataset.theme || "light"), []);
   useEffect(() => {
     let active = true;
-    api("identity")
+    const initial = (
+      window as Window & { whenlyProfile?: Promise<Identity | null> }
+    ).whenlyProfile;
+    (initial
+      ? initial.then((user) => user || api("identity"))
+      : api("identity")
+    )
       .then((data) => {
         if (!active) return;
         update((previous) => previous ?? data);

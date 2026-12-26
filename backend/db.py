@@ -153,6 +153,7 @@ class Attempt(Base):
     date = C(Date, index=True)
     ranked_day = C(Date, ForeignKey("daily_puzzles.date"), index=True)
     started = C(DateTime(True), default=now)
+    last_action = C(DateTime(True), index=True)
     score = C(I, default=1000)
     duration = C(BigInteger)
     finished = C(Boolean, default=False, index=True)

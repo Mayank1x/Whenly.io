@@ -291,7 +291,9 @@ def today(db=Depends(transaction), u=Depends(player)):
     expire(db, t)
     if SERVERLESS:
         ensure_schedule(db, t.date())
-    return response(db, daily(db, u, t), t)
+    game = response(db, daily(db, u, t), t)
+    game.profile = identity(u)
+    return game
 
 
 @router.get(
@@ -375,13 +377,11 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     mode = "practice" if body.topic is None else f"topic:{body.topic}"
     if body.topic is not None and body.low == 2000:
         mode += ":recent"
-    options = defaultdict(list)
-    for pid, year in db.query(Puzzle.id, Puzzle.year).filter(
+    options = {year for (year,) in db.query(Puzzle.year).distinct().filter(
         Puzzle.pool == "practice",
         Puzzle.verified,
         Puzzle.year.between(body.low, min(body.high, t.year)),
-    ):
-        options[year].append(pid)
+    )}
     check(options, "No published practice puzzles in this range yet.", 422)
     # Choose a year first so extra editions don't bias the year distribution.
     recent = (
@@ -393,7 +393,7 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     )
     for (prev,) in recent:
         if len(options) > 1:
-            options.pop(prev, None)
+            options.discard(prev)
     if body.topic is not None:
         # Prefer familiar, modern events, still rotating older rounds.
         years = list(options)
@@ -402,8 +402,20 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
             if secrets.randbelow(4)
             else secrets.choice(years)
         )
-        editions = practice_editions(db, year, options[year], force=True)
-        check(len(editions) == 3, "Not enough distinct clues yet.", 422)
+    else:
+        year = secrets.choice(list(options))
+    played = (
+        db.query(Attempt.puzzle, Puzzle.pool)
+        .join(Puzzle, Attempt.puzzle == Puzzle.id)
+        .filter(Attempt.user == u.id, Attempt.mode == mode, Puzzle.year == year)
+        .order_by(Attempt.started.desc()).all()
+    )
+    alternate = bool(played and played[0].pool == "collection")
+    editions = practice_editions(db, year, [], force=True, alternate=alternate)
+    if len(editions) != 3:
+        editions = practice_editions(db, year, [], force=True)
+    check(len(editions) == 3, "Not enough distinct clues yet.", 422)
+    if body.topic is not None:
         editions = [
             r[0]
             for r in db.query(Clue.puzzle)
@@ -411,19 +423,7 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
             .filter(Clue.puzzle.in_(editions), Clue.category == body.topic)
             .order_by(Fact.difficulty, Clue.position, Clue.id)
         ]
-    else:
-        year = secrets.choice(list(options))
-        editions = practice_editions(db, year, options[year], force=True)
-    played = (
-        db.query(Attempt.puzzle)
-        .filter(
-            Attempt.user == u.id,
-            Attempt.mode == mode,
-            Attempt.puzzle.in_(editions),
-        )
-        .order_by(Attempt.started.desc())
-    )
-    for (pid,) in played:
+    for pid, _ in played:
         if len(editions) == 1:
             break
         if pid in editions:

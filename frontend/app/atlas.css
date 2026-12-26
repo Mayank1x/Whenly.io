@@ -2482,3 +2482,14 @@ footer a:focus-visible {
     font-size: 14px;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .counter > div {
+    animation: flip-digit 200ms ease-out backwards;
+  }
+  @keyframes flip-digit {
+    from {
+      transform: rotateX(75deg);
+    }
+  }
+}

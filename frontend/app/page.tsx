@@ -17,7 +17,7 @@ export default function Home() {
       />
       <script
         dangerouslySetInnerHTML={{
-          __html: `window.whenlyDaily = fetch("/api/v1/daily", {method:"POST", cache:"no-store",headers:{"X-Whenly":"1","Content-Type":"application/json"},body:"{}"}).catch(()=>null)`,
+          __html: `window.whenlyDaily = fetch("/api/v1/daily", {method:"POST", cache:"no-store",headers:{"X-Whenly":"1","Content-Type":"application/json"},body:"{}"}).catch(()=>null);window.whenlyProfile=window.whenlyDaily.then(r=>r?.ok?r.clone().json():null).then(d=>d?.profile).catch(()=>null)`,
         }}
       />
       <Game />

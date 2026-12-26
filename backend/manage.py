@@ -22,6 +22,7 @@ with DB.begin() as db:
         ingest(db, ROOT / "data/annual.csv")
         ingest(db, ROOT / "data/highlights.csv")
         ingest(db, ROOT / "data/extra.csv")
+        ingest(db, ROOT / "data/library.csv")
     if action == "expand":
         db.execute(text("select pg_advisory_xact_lock(871004)"))
         ingest(db, ROOT / "data/history.json")
@@ -29,6 +30,7 @@ with DB.begin() as db:
         ingest(db, ROOT / "data/annual.csv")
         ingest(db, ROOT / "data/highlights.csv")
         ingest(db, ROOT / "data/extra.csv")
+        ingest(db, ROOT / "data/library.csv")
         print("Refreshed", refresh_unpublished(db, include_today=True), "puzzles")
     if action == "import":
         ingest(db, args.value)

@@ -37,6 +37,7 @@ class Active(BaseModel):
     topic: int | None = None
     recent: bool | None = None
     era: str | None = None
+    profile: dict | None = None
 
 
 class Completed(Active):
@@ -91,6 +92,7 @@ def start(db, u, p, mode, t, key=None):
         date=t.date(),
         ranked_day=t.date() if mode == "daily" else None,
         started=t,
+        last_action=t,
         request=key,
     )
     db.add(a)
@@ -169,27 +171,36 @@ def reveal(db, a, k, step=0):
     if db.query(Reveal).filter_by(attempt=a.id, clue=c.id).first():
         return
     check(not a.finished, "This game has ended.", 409)
+    a.last_action = now()
     a.extras += 1
     a.score = points(a.extras, a.misses)
     db.add(Reveal(attempt=a.id, clue=c.id, pos=a.extras))
 
 
 def bounds(db, a):
-    target = db.get(Puzzle, a.puzzle).year
+    rows = (
+        db.query(Puzzle.year, Guess.year)
+        .outerjoin(Guess, Guess.attempt == a.id)
+        .filter(Puzzle.id == a.puzzle)
+        .order_by(Guess.pos).all()
+    )
+    target = rows[0][0]
     low, high = (2000 if a.mode.endswith(":recent") else 1900), a.date.year
     guesses = []
-    for g in db.query(Guess).filter_by(attempt=a.id).order_by(Guess.pos):
-        if g.year < target:
-            low = g.year + 1
-        if g.year > target:
-            high = g.year - 1
+    for _, year in rows:
+        if year is None:
+            continue
+        if year < target:
+            low = year + 1
+        if year > target:
+            high = year - 1
         guesses.append(
             dict(
-                year=g.year,
+                year=year,
                 hint=(
                     "Correct"
-                    if g.year == target
-                    else "Earlier" if g.year > target else "Later"
+                    if year == target
+                    else "Earlier" if year > target else "Later"
                 ),
             )
         )
@@ -202,6 +213,7 @@ def guess(db, a, y, t):
         return target, lo, hi, guesses
     check(not a.finished, "This game has ended.", 409)
     check(lo <= y <= hi, f"Choose a year from {lo} to {hi}.", 422)
+    a.last_action = t
     db.add(Guess(attempt=a.id, year=y, pos=len(guesses)))
     guesses.append(
         dict(

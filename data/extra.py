@@ -1,6 +1,8 @@
 """Build extra event records from the dated Wikipedia tables in .cache/new-sources."""
 
 from pathlib import Path
+import sys
+expanded = "--extended" in sys.argv
 from bs4 import BeautifulSoup, SoupStrainer
 from collections import Counter
 import hashlib, csv, re, json
@@ -112,7 +114,7 @@ for path in sorted((root / ".cache/new-sources").glob("*.html")):
                 slug.startswith("Billboard")
                 and i == 0
                 and r[0].isdigit()
-                and 1 <= int(r[0]) <= 12
+                and 1 <= int(r[0]) <= (55 if expanded else 12)
             ):
                 title = r[1].strip('" “”')
                 if not title or not r[2] or len(r[2]) > 52:
@@ -216,7 +218,7 @@ for path in sorted((root / ".cache/new-sources").glob("*.html")):
                     1,
                 )
 print(len(out), Counter(r["category"] for r in out))
-with (root / "data/extra.csv").open("w", encoding="utf8", newline="") as f:
+with (root / (".cache/extra-extended.csv" if expanded else "data/extra.csv")).open("w", encoding="utf8", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(out[0]), lineterminator="\n")
     w.writeheader()
     w.writerows(out)

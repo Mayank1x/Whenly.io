@@ -30,6 +30,7 @@ def isolated():
             ingest(db, ROOT / "data/annual.csv")
             ingest(db, ROOT / "data/highlights.csv")
             ingest(db, ROOT / "data/extra.csv")
+            ingest(db, ROOT / "data/library.csv")
             facts = catalog(db)
             for i in range(8):
                 d = now().date() - timedelta(days=i)
@@ -444,3 +445,15 @@ def test_private_contact():
     assert c.get("contact").status_code == 405
     with DB.begin() as db:
         assert db.query(ContactMessage).filter_by(message=body["message"]).count() == 3
+
+
+def test_repeat_year_rotates_library_and_records_activity():
+    c = client()
+    assert c.post("daily").json()["profile"]["verified"] is False
+    ids = []
+    for _ in range(2):
+        data = c.post("practice", json={"key": uid(), "low": 2001, "high": 2001}).json()
+        ids.append(data["id"])
+    with DB.begin() as db:
+        assert [db.get(Puzzle, db.get(Attempt, aid).puzzle).pool for aid in ids] == ["collection", "library"]
+        assert all(db.get(Attempt, aid).last_action for aid in ids)

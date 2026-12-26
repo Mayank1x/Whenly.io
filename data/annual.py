@@ -6,6 +6,8 @@ the original source URL. No network calls are made during gameplay.
 """
 
 from pathlib import Path
+import sys
+expanded = "--extended" in sys.argv
 from bs4 import BeautifulSoup
 import re, json, hashlib, csv, calendar
 from collections import defaultdict, Counter
@@ -26,7 +28,7 @@ def key(s):
     return re.sub(r"[^a-z0-9]", "", s.casefold())
 
 
-def add(y, k, subject, event, source, level=3, limit=6):
+def add(y, k, subject, event, source, level=3, limit=14 if expanded else 6):
     y = int(y)
     if (
         not 1900 <= y <= 2025
@@ -297,7 +299,7 @@ for p in sorted(cache.glob("Category_*.html")):
             add(y, 7, name, f"The novel “{name}” is written or published.", source)
 if len(output) < 5400:
     raise ValueError("Annual source cache is incomplete")
-with (root / "data/annual.csv").open("w", encoding="utf8", newline="") as f:
+with (root / (".cache/annual-extended.csv" if expanded else "data/annual.csv")).open("w", encoding="utf8", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(output[0]), lineterminator="\n")
     w.writeheader()
     w.writerows(sorted(output, key=lambda r: (r["year"], r["category"], r["id"])))

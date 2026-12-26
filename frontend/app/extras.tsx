@@ -1,6 +1,5 @@
 "use client";
 import type { GameData } from "./game";
-import { scoreCard } from "./scorecard";
 import { useEffect, useState } from "react";
 export function Clock({ seconds }: { seconds: number }) {
   const [s, S] = useState(seconds);
@@ -84,7 +83,10 @@ export function Result({
   useEffect(() => {
     if (!share || cards.length) return;
     let live = true;
-    Promise.all([scoreCard(g, label, false), scoreCard(g, label, true)])
+    import("./scorecard")
+      .then(({ scoreCard }) =>
+        Promise.all([scoreCard(g, label, false), scoreCard(g, label, true)]),
+      )
       .then((images) => {
         if (live) setCards(images);
       })

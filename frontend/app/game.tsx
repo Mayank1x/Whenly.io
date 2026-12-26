@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
-import { motion, useReducedMotion } from "motion/react";
 import {
   Volume2,
   VolumeX,
@@ -73,7 +72,6 @@ export type GameData = {
 };
 export type Fact = { event: string; url: string; category?: string };
 export function Counter({ value }: { value: string }) {
-  const reduced = useReducedMotion();
   return (
     <div className="scene">
       <div
@@ -81,14 +79,9 @@ export function Counter({ value }: { value: string }) {
         aria-label={value === "????" ? "Mystery year" : value}
       >
         {[...value].map((v, i) => (
-          <motion.div
-            key={i + v}
-            initial={reduced ? false : { rotateX: 75 }}
-            animate={{ rotateX: 0 }}
-            transition={{ duration: 0.2, delay: i * 0.032, ease: "easeOut" }}
-          >
+          <div key={i + v} style={{ animationDelay: i * 32 + "ms" }}>
             {v}
-          </motion.div>
+          </div>
         ))}
       </div>
     </div>

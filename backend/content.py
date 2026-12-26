@@ -2,6 +2,7 @@ import csv, json, random, re
 from datetime import date
 from pydantic import BaseModel, Field, ConfigDict, HttpUrl, model_validator
 from db import *
+from sqlalchemy import select
 
 
 class Record(BaseModel):
@@ -230,6 +231,7 @@ def generate(facts, y, key, maximum, pool, last_used=None):
                     if f.id.startswith(
                         (
                             "Extra-",
+                            "Library-",
                             "Cricket-",
                             "Olympics-",
                             "IPL-",
@@ -370,7 +372,7 @@ def refresh_unpublished(db, *, include_today=False):
     return changed
 
 
-def practice_editions(db, year, originals, force=False):
+def practice_editions(db, year, originals, force=False, alternate=False):
     """Cache an easier set only for a requested year with a hard opener.
 
     The original puzzles remain playable through their attempt and challenge IDs.
@@ -383,7 +385,7 @@ def practice_editions(db, year, originals, force=False):
     )
     if not hard:
         return originals
-    pool = "collection" if force else "intro"
+    pool = ("library" if alternate else "collection") if force else "intro"
     if force:
         ready = [
             p.id
@@ -403,6 +405,18 @@ def practice_editions(db, year, originals, force=False):
     }
     planned = []
     used = {}
+    if alternate:
+        # Keep first-time rounds accessible. Replays favor previously unused
+        # events within each difficulty level, preserving immutable old packs.
+        prior = set(db.scalars(
+            select(Clue.first).join(Puzzle).filter(Puzzle.pool == "collection", Puzzle.year == year)
+        ))
+        previous = [facts[k] for k in prior if k in facts]
+        facts = {k: v for k, v in facts.items() if k not in prior}
+        for f in sorted(previous, key=lambda f:(f.difficulty, f.id)):
+            if len({event_key(x) for x in facts.values() if x.category == f.category and x.difficulty < 4 and str(year) not in incident_text(x)}) < 3:
+                facts[f.id] = f
+
     for index in range(3):
         item = generate(facts, year, f"practice{year}-{index}", year, pool, used)
         if not item or (not force and facts[item[1][0].first].difficulty != 1):

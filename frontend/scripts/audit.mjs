@@ -297,6 +297,10 @@ try {
     name: "Player 12fc45",
     needsName: true,
   };
+  await page.route("**/api/v1/daily", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), profile: member } });
+  });
   await page.goto("/#choose-name");
   await page.getByLabel("Leaderboard username").fill("Time_Scout");
   await page.getByText("Achievements", { exact: true }).waitFor();
