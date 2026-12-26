@@ -415,7 +415,7 @@ export default function Game({
   const topic = g.topic;
   const ladder = g.ladder;
   const cleared = ladder && ladder.cleared.length === ladder.stage && !g.result;
-  const levels = ["Easy", "Medium", "Above medium"];
+  const levels = ["Easy", "Medium", "Hard"];
   const limit = ladder?.categories.length ?? 8;
   const clue = g.clues[index] || g.clues[0],
     Icon = icons[clue.category],

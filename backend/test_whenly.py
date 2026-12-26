@@ -32,6 +32,7 @@ def isolated():
             ingest(db, ROOT / "data/extra.csv")
             ingest(db, ROOT / "data/library.csv")
             ingest(db, ROOT / "data/releases.csv")
+            ingest(db, ROOT / "data/catalogue.csv")
             facts = catalog(db)
             for i in range(8):
                 d = now().date() - timedelta(days=i)
@@ -469,11 +470,14 @@ def test_repeat_year_rotates_library_and_records_activity():
     c = client()
     assert c.post("daily").json()["profile"]["verified"] is False
     ids = []
-    for _ in range(2):
-        data = c.post("practice", json={"key": uid(), "low": 2001, "high": 2001}).json()
+    for _ in range(3):
+        data = c.post(
+            "practice", json={"key": uid(), "low": 2001, "high": 2001, "topic": 2}
+        ).json()
         ids.append(data["id"])
     with DB.begin() as db:
         assert [db.get(Puzzle, db.get(Attempt, aid).puzzle).pool for aid in ids] == [
+            "spotlight",
             "collection",
             "library",
         ]
@@ -525,3 +529,22 @@ def test_ladder_gating_score_and_retries():
     finally:
         with DB.begin() as db:
             db.get(Daily, now().date()).levels = None
+
+
+def test_catalogue_and_popularity():
+    from content import read, daily_quality, prominence
+
+    rows = list(read(ROOT / "data/catalogue.csv"))
+    assert len(rows) == 32068
+    assert len({r["event"].casefold() for r in rows}) == len(rows)
+    assert {r["category"] for r in rows} == set(range(8))
+    assert all(
+        r["source"].startswith("https://")
+        and r["verified"]
+        and str(r["year"]) not in r["event"]
+        for r in rows
+    )
+    assert all(daily_quality(Fact(**r)) is None for r in rows if r["difficulty"] == 3)
+    assert any(
+        daily_quality(Fact(**r)) == 0 and prominence(Fact(**r)) == 0 for r in rows
+    )

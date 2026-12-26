@@ -83,7 +83,7 @@ export function Rules() {
   return (
     <article className="rules">
       <p>
-        Daily has three rounds. Solve Easy to unlock Medium, then Above medium.
+        Daily has three rounds. Solve Easy to unlock Medium, then Hard.
         Each round has a different year and five guesses. Every clue in that
         round points to the same year.
       </p>

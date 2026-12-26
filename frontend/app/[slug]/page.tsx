@@ -40,7 +40,7 @@ export default async function Public({ params }: Props) {
           <>
             <p className="intro">
               Today’s game has three different years. Solve Easy, Medium and
-              Above medium in order. Each round gives you five guesses and a
+              Hard in order. Each round gives you five guesses and a
               free clue.
             </p>
             <h2>Play a round</h2>

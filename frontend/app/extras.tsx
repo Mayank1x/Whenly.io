@@ -115,7 +115,7 @@ export function Result({
         g.guesses.length +
         "/5 guesses",
     g.ladder
-      ? ["Easy", "Medium", "Above medium"]
+      ? ["Easy", "Medium", "Hard"]
           .map((label, i) => label + " " + (g.ladder!.cleared[i] ?? "—"))
           .join(" · ")
       : blocks,
@@ -243,7 +243,7 @@ export function Result({
         )}
         {g.ladder ? (
           <div className="round-summary">
-            {["Easy", "Medium", "Above medium"].map((label, i) => (
+            {["Easy", "Medium", "Hard"].map((label, i) => (
               <div key={label}>
                 {label}
                 <b>

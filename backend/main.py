@@ -434,8 +434,18 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
         .order_by(Attempt.started.desc())
         .all()
     )
-    alternate = bool(played and played[0].pool == "collection")
-    editions = practice_editions(db, year, [], force=True, alternate=alternate)
+    # A mixed game consumes one edition. A topic game draws from all
+    # three editions at once, so switch packs after every topic game.
+    per_pack = 3 if body.topic is None else 1
+    selected = ("spotlight", "collection", "library")[(len(played) // per_pack) % 3]
+    editions = practice_editions(
+        db,
+        year,
+        [],
+        force=True,
+        spotlight=selected == "spotlight",
+        alternate=selected == "library",
+    )
     if len(editions) != 3:
         editions = practice_editions(db, year, [], force=True)
     check(len(editions) == 3, "Not enough distinct clues yet.", 422)
@@ -447,7 +457,7 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
             .filter(Clue.puzzle.in_(editions), Clue.category == body.topic)
             .order_by(Fact.difficulty, Clue.position, Clue.id)
         ]
-    for pid, _ in played:
+    for pid, _ in played[: len(played) % per_pack]:
         if len(editions) == 1:
             break
         if pid in editions:

@@ -233,11 +233,13 @@ def generate(facts, y, key, maximum, pool, last_used=None):
             f.difficulty,
             (
                 0
-                if f.id.startswith("Focus-")
+                if f.id.startswith(("Focus-", "Story-", "Landmark-"))
                 else (
                     1
                     if f.id.startswith(
                         (
+                            "Screen-",
+                            "Charts-",
                             "Extra-",
                             "Library-",
                             "Cricket-",
@@ -380,7 +382,9 @@ def refresh_unpublished(db, *, include_today=False):
     return changed
 
 
-def practice_editions(db, year, originals, force=False, alternate=False):
+def practice_editions(
+    db, year, originals, force=False, alternate=False, spotlight=False
+):
     """Cache an easier set only for a requested year with a hard opener.
 
     The original puzzles remain playable through their attempt and challenge IDs.
@@ -394,6 +398,8 @@ def practice_editions(db, year, originals, force=False, alternate=False):
     if not hard:
         return originals
     pool = ("library" if alternate else "collection") if force else "intro"
+    if spotlight:
+        pool = "spotlight"
     if force:
         ready = [
             p.id
@@ -576,6 +582,12 @@ def daily_quality(f):
         )
     ):
         return None
+    if kind == "Landmark":
+        return 0
+    if kind in ("Screen", "Charts"):
+        return 0 if f.difficulty == 1 else (1 if kind == "Screen" else 2)
+    if kind in ("Match", "Flight"):
+        return 2
     if kind in ("Focus", "Story", "Cricket", "Olympics", "SwitchTwo", "T20India"):
         return 0
     if kind in ("Extra", "Library") and f.category == 4:
@@ -609,6 +621,15 @@ def daily_quality(f):
     return 1 if f.difficulty == 1 else 2
 
 
+def prominence(f):
+    """Smaller values favor recognizable milestones over specialist records."""
+    if f.id.startswith(("Landmark-", "Story-", "Focus-", "Olympics-", "Cricket-")):
+        return 0
+    if f.id.startswith(("Flight-", "Library-", "Match-", "Extra-")):
+        return 2
+    return 1
+
+
 def schedule_levels(db, facts, today, days=35):
     from collections import defaultdict
 
@@ -629,12 +650,15 @@ def schedule_levels(db, facts, today, days=35):
         rating = daily_quality(f)
         if rating is not None:
             groups[f.year][f.category].append((rating, f))
+    # Openers have their own history. A popular hint should not be
+    # disqualified as a future opener just because it was available to reveal.
     recent = []
     used = {}
+    opened = {}
     for d in (
         db.query(Daily)
         .filter(
-            Daily.date >= today - timedelta(days=21),
+            Daily.date >= today - timedelta(days=365),
             Daily.date < today + timedelta(days=days),
         )
         .order_by(Daily.date)
@@ -642,6 +666,7 @@ def schedule_levels(db, facts, today, days=35):
         if d.levels:
             for level in d.levels:
                 recent.append(level["year"])
+                opened[level["facts"][0]] = d.date.toordinal()
                 for fid in level["facts"]:
                     used[fid] = d.date.toordinal()
             continue
@@ -662,27 +687,55 @@ def schedule_levels(db, facts, today, days=35):
                 raise ValueError(
                     "Insufficient curated years for stage " + str(stage + 1)
                 )
-            y = rng.choice(
+            years = (
                 [y for y in eligible if y not in recent[-12:]]
                 or [y for y in eligible if y not in recent[-6:]]
                 or eligible
             )
+            today_number = d.date.toordinal()
+
+            def opener_order(f):
+                # Prefer unused openers, then the oldest repeat. Suppress a
+                # clue used recently as an optional hint when possible.
+                return (
+                    opened.get(f.id, 0),
+                    int(today_number - used.get(f.id, 0) <= 7),
+                    prominence(f),
+                    rng.random(),
+                )
+
+            # One candidate per year prevents large chart/film years from
+            # dominating just because they have more source records.
+            candidates = []
+            for y in years:
+                option = min(
+                    (
+                        f
+                        for choices in groups[y].values()
+                        for r, f in choices
+                        if r == stage
+                    ),
+                    key=opener_order,
+                )
+                candidates.append(option)
+            anchor = min(candidates, key=opener_order)
+            y = anchor.year
+            opened[anchor.id] = today_number
             recent.append(y)
-            order = lambda pair: (used.get(pair[1].id, 0), rng.random())
-            anchor = min(
-                [
-                    pair
-                    for choices in groups[y].values()
-                    for pair in choices
-                    if pair[0] == stage
-                ],
-                key=order,
-            )[1]
             chosen = [anchor]
             for category, choices in groups[y].items():
                 if category != anchor.category:
                     chosen.append(
-                        min(choices, key=lambda pair: (pair[0], order(pair)))[1]
+                        min(
+                            choices,
+                            key=lambda pair: (
+                                int(today_number - used.get(pair[1].id, 0) <= 14),
+                                pair[0],
+                                prominence(pair[1]),
+                                used.get(pair[1].id, 0),
+                                rng.random(),
+                            ),
+                        )[1]
                     )
             p = Puzzle(id=uid(), year=y, pool="level", verified=True)
             cs = [

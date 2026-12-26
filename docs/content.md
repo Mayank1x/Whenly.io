@@ -76,3 +76,18 @@ Apply Alembic upgrades before deploying. Import data/releases.csv and run the sc
 The private daily_puzzles.levels field contains three ordered puzzle IDs and their selection metadata. The scheduler prefers recognizable recent events first, then broader subjects and less obvious events. Only subjects with eligible facts appear. The legacy daily ID is retained for compatibility. Do not use the legacy preview or replace commands to modify a published set.
 
 A correct answer banks up to 1,000 points. The next endpoint requires the current stage to be cleared. Clearing all three counts as a win. Players who run out of guesses or time keep points already earned.
+
+## Catalog expansion to 50,000 records
+
+The 32,068 additions in data/catalogue.csv are a fixed snapshot. Each record carries a source and selection notes. The verified flag means the row passed the source-specific importer and game checks. It does not certify an independent human review. Inspect corrections against the linked source. For a reported date change, retain the old ID for historical attempts and replace its future appearances.
+
+Run data/catalogue.py offline with the input snapshots in .cache/facts. The sources mapping lists the six bulk download locations. Save the following additional pages under these filenames.
+
+- yr1975.html through yr2025.html from the corresponding English Wikipedia year articles. The editorial prompts in data/turning_points.psv require the topic to be present in the year article. A topic match alone does not prove the full statement.
+- euro.html from the [European Central Bank](https://www.ecb.europa.eu/euro/intro/html/index.en.html)
+- imflist.html from [IMF membership dates](https://www.imf.org/external/np/sec/memdir/memdate.htm)
+- worldbank.html from [World Bank Group member countries](https://www.worldbank.org/en/about/leadership/members)
+
+Film facts use year and cast metadata from [Wikipedia Movie Data](https://github.com/prust/wikipedia-movie-data) with title and cast checks against the accompanying summary. Chart dates use [Hot 100 chart metadata](https://github.com/mhollingshead/billboard-hot-100). A chart appearance can follow the release year. The international football results are from [martj42](https://github.com/martj42/international_results). Launch data uses Jonathan McDowell’s [GCAT](https://planet4589.org/space/gcat/). Earthquakes use [USGS reviewed records](https://earthquake.usgs.gov/fdsnws/event/1/) and UTC dates. Artworks use exact dates from [Tate](https://github.com/tategallery/collection). Source files can change, so compare the rebuilt snapshot before deploying it.
+
+Daily eligibility is deliberately narrower than catalog membership. Specialist difficulty 3 records are excluded. Opening clues are tracked separately from optional hints for 365 days. The scheduler first avoids recently used years, then favors fresh openers and prominent milestones. It can reuse a clue when necessary. Spotlight practice packs precede collection and library packs. Older puzzles retain their IDs for active games and challenge links.
