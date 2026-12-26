@@ -364,8 +364,6 @@ export function Board() {
       period +
       " leaderboard\n#" +
       b.me.rank +
-      " of " +
-      b.players +
       " · " +
       b.me.score.toLocaleString("en-US") +
       " points\nThink you can beat me? " +
@@ -483,7 +481,7 @@ export function Board() {
             <small>
               {b.me ? "Your " + period + " rank" : "Your private score"}
             </small>
-            <b>{b.me ? "#" + b.me.rank + " of " + b.players : "Guest"}</b>
+            <b>{b.me ? "#" + b.me.rank : "Guest"}</b>
           </div>
           <div>
             <small>Points</small>
@@ -520,11 +518,6 @@ export function Board() {
       {b ? (
         <>
           <p className="reset">
-            {b.players != null && (
-              <span>
-                {b.players} ranked {b.players === 1 ? "player" : "players"}
-              </span>
-            )}
             <span>
               Resets in <Clock seconds={b.remaining} />
             </span>

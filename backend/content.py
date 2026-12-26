@@ -116,9 +116,17 @@ def validate(p, clues, facts, maximum, *, archive=False):
     seen = set()
     counts = []
     difficulty = []
-    if sorted(c.category for c in clues) != list(range(8)):
+    categories = [c.category for c in clues]
+    if p.pool == "level":
+        if (
+            not 4 <= len(categories) <= 8
+            or len(set(categories)) != len(categories)
+            or not set(categories) <= set(range(8))
+        ):
+            errors.append("Invalid level categories")
+    elif sorted(categories) != list(range(8)):
         errors.append("Invalid categories")
-    if [c.position for c in clues] != list(range(8)):
+    if [c.position for c in clues] != list(range(len(clues))):
         errors.append("Invalid reveal order")
     for c in clues:
         a = facts.get(c.first)
@@ -408,13 +416,28 @@ def practice_editions(db, year, originals, force=False, alternate=False):
     if alternate:
         # Keep first-time rounds accessible. Replays favor previously unused
         # events within each difficulty level, preserving immutable old packs.
-        prior = set(db.scalars(
-            select(Clue.first).join(Puzzle).filter(Puzzle.pool == "collection", Puzzle.year == year)
-        ))
+        prior = set(
+            db.scalars(
+                select(Clue.first)
+                .join(Puzzle)
+                .filter(Puzzle.pool == "collection", Puzzle.year == year)
+            )
+        )
         previous = [facts[k] for k in prior if k in facts]
         facts = {k: v for k, v in facts.items() if k not in prior}
-        for f in sorted(previous, key=lambda f:(f.difficulty, f.id)):
-            if len({event_key(x) for x in facts.values() if x.category == f.category and x.difficulty < 4 and str(year) not in incident_text(x)}) < 3:
+        for f in sorted(previous, key=lambda f: (f.difficulty, f.id)):
+            if (
+                len(
+                    {
+                        event_key(x)
+                        for x in facts.values()
+                        if x.category == f.category
+                        and x.difficulty < 4
+                        and str(year) not in incident_text(x)
+                    }
+                )
+                < 3
+            ):
                 facts[f.id] = f
 
     for index in range(3):
@@ -534,3 +557,161 @@ def schedule(db, days=35):
             p.pool = "daily"
         db.add(Daily(date=d, id=p.id))
         recent.append(p.year)
+
+    db.flush()
+    schedule_levels(db, facts, today, days)
+
+
+def daily_quality(f):
+    """Lower is easier. Leave ambiguous events and specialist catalogs out."""
+    kind = f.id.split("-")[0]
+    body = incident_text(f)
+    if (
+        not f.verified
+        or not f.source
+        or len(body) > 118
+        or f.difficulty > 2
+        or re.search(
+            r"\b(?:19|20)\d\d\b|ship is|eclipse|UNESCO|written or|vessel|\[", body, re.I
+        )
+    ):
+        return None
+    if kind in ("Focus", "Story", "Cricket", "Olympics", "SwitchTwo", "T20India"):
+        return 0
+    if kind in ("Extra", "Library") and f.category == 4:
+        return 2 if f.difficulty == 1 else None
+    if kind in ("Tennis", "Football", "F1", "IPL", "WomensCup", "UN") or (
+        kind == "Extra" and f.category == 2
+    ):
+        return None
+    if kind == "Library" and f.category != 2:
+        return None
+    if kind in (
+        "Annual",
+        "Heritage",
+        "Laureate",
+        "Shuttle",
+        "Orbit",
+        "Literature",
+        "Economics",
+        "Computing",
+        "Pageant",
+        "Physics",
+        "Billboard",
+        "Cinema",
+        "Song",
+    ):
+        return None
+    if kind == "Release" and f.category == 3 and f.difficulty > 1:
+        return None
+    if kind == "Release" and f.category == 7:
+        return 2 if "Generation" not in body else None
+    return 1 if f.difficulty == 1 else 2
+
+
+def schedule_levels(db, facts, today, days=35):
+    from collections import defaultdict
+
+    # Exclude ambiguous remakes and repeated identical event descriptions.
+    years_by_text = defaultdict(set)
+    for fact in facts.values():
+        if fact.category == 3:
+            years_by_text[fact.subject.casefold()].add(fact.year)
+        years_by_text[incident_text(fact)].add(fact.year)
+    groups = defaultdict(lambda: defaultdict(list))
+    for f in facts.values():
+        if not 1975 <= f.year <= today.year:
+            continue
+        if len(years_by_text[incident_text(f)]) > 1:
+            continue
+        if f.category == 3 and len(years_by_text[f.subject.casefold()]) > 1:
+            continue
+        rating = daily_quality(f)
+        if rating is not None:
+            groups[f.year][f.category].append((rating, f))
+    recent = []
+    used = {}
+    for d in (
+        db.query(Daily)
+        .filter(
+            Daily.date >= today - timedelta(days=21),
+            Daily.date < today + timedelta(days=days),
+        )
+        .order_by(Daily.date)
+    ):
+        if d.levels:
+            for level in d.levels:
+                recent.append(level["year"])
+                for fid in level["facts"]:
+                    used[fid] = d.date.toordinal()
+            continue
+        if d.date < today:
+            continue
+        rng = random.Random(SEED + "ladder:" + str(d.date))
+        levels = []
+        for stage, floor in enumerate([2000, 1985, 1975]):
+            eligible = [
+                y
+                for y, topics in groups.items()
+                if y >= floor
+                and len(topics) >= 4
+                and y not in [x["year"] for x in levels]
+                and any(r == stage for choices in topics.values() for r, f in choices)
+            ]
+            if not eligible:
+                raise ValueError(
+                    "Insufficient curated years for stage " + str(stage + 1)
+                )
+            y = rng.choice(
+                [y for y in eligible if y not in recent[-12:]]
+                or [y for y in eligible if y not in recent[-6:]]
+                or eligible
+            )
+            recent.append(y)
+            order = lambda pair: (used.get(pair[1].id, 0), rng.random())
+            anchor = min(
+                [
+                    pair
+                    for choices in groups[y].values()
+                    for pair in choices
+                    if pair[0] == stage
+                ],
+                key=order,
+            )[1]
+            chosen = [anchor]
+            for category, choices in groups[y].items():
+                if category != anchor.category:
+                    chosen.append(
+                        min(choices, key=lambda pair: (pair[0], order(pair)))[1]
+                    )
+            p = Puzzle(id=uid(), year=y, pool="level", verified=True)
+            cs = [
+                Clue(
+                    puzzle=p.id,
+                    category=f.category,
+                    position=i,
+                    predicate="incident",
+                    first=f.id,
+                    body=incident_text(f),
+                )
+                for i, f in enumerate(chosen)
+            ]
+            errors = validate(p, cs, facts, d.date.year)["errors"]
+            if errors:
+                raise ValueError(errors)
+            db.add(p)
+            levels.append(
+                dict(
+                    id=p.id,
+                    year=y,
+                    categories=[f.category for f in chosen],
+                    facts=[f.id for f in chosen],
+                )
+            )
+            for f in chosen:
+                used[f.id] = d.date.toordinal()
+            # Flush parent before inserting children, including on a new schedule.
+            db.flush()
+            db.add_all(cs)
+        d.levels = levels
+    db.flush()

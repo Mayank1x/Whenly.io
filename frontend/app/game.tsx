@@ -49,7 +49,14 @@ export type GameData = {
   mode: string;
   topic?: number;
   recent?: boolean;
-  era?: string;
+  ladder?: {
+    stage: number;
+    cleared: number[];
+    categories: number[];
+    available: number;
+    guesses: number;
+    clues: number;
+  };
   date: string;
   number: number;
   max: number;
@@ -60,7 +67,7 @@ export type GameData = {
   clues: { category: number; text: string }[];
   guesses: { year: number; hint: string }[];
   result?: {
-    week?: { day: string; score: number | null }[];
+    week?: { day: string; score: number | null; partial?: boolean }[];
     year: number;
     title: string;
     duration: number;
@@ -154,14 +161,18 @@ export default function Game({
       E("");
     }
     try {
+      if (g?.ladder && /\/(guess|clue|next)$/.test(path))
+        body = { ...body, stage: g.ladder.stage };
       const data: GameData = await api(path, body);
+      const changed = data.ladder?.stage !== g?.ladder?.stage;
       if (
         silent &&
         (current !== sequence.current ||
           lock.current ||
           data.id !== g?.id ||
-          data.clues.length < g.clues.length ||
-          data.guesses.length < g.guesses.length)
+          (!changed &&
+            (data.clues.length < g.clues.length ||
+              data.guesses.length < g.guesses.length)))
       )
         return;
       if (!silent) {
@@ -204,10 +215,15 @@ export default function Game({
           /* Progress still lives on the server. */
         }
       }
-      if (data.id !== g?.id || data.clues.length !== g.clues.length) {
+      if (
+        changed ||
+        data.id !== g?.id ||
+        data.clues.length !== g.clues.length
+      ) {
         I(data.clues.length - 1);
       }
-      if (data.id !== g?.id || (!silent && path.endsWith("/guess"))) Y("");
+      if (changed || data.id !== g?.id || (!silent && path.endsWith("/guess")))
+        Y("");
       G((prev) => ({
         ...data,
         opponent:
@@ -218,6 +234,8 @@ export default function Game({
         !silent &&
         (path.endsWith("/clue") ||
           (path.endsWith("/guess") && data.result) ||
+          path === "next" ||
+          path.endsWith("/next") ||
           path === "practice")
       ) {
         requestAnimationFrame(() => {
@@ -371,7 +389,13 @@ export default function Game({
           {warning || (
             <>
               <h1>Guess the year</h1>
-              <div className="skeleton">Loading clues…</div>
+              <div
+                className="skeleton"
+                id={!practice && !token ? "opening-clue" : undefined}
+                suppressHydrationWarning
+              >
+                Loading clues…
+              </div>
             </>
           )}
         </div>
@@ -389,6 +413,10 @@ export default function Game({
     I(0);
   };
   const topic = g.topic;
+  const ladder = g.ladder;
+  const cleared = ladder && ladder.cleared.length === ladder.stage && !g.result;
+  const levels = ["Easy", "Medium", "Above medium"];
+  const limit = ladder?.categories.length ?? 8;
   const clue = g.clues[index] || g.clues[0],
     Icon = icons[clue.category],
     last = g.guesses.at(-1),
@@ -421,16 +449,38 @@ export default function Game({
                 : "Challenge"}
           <span>{date}</span>
         </h1>
+        {ladder && (
+          <ol className="ladder" aria-label="Daily rounds">
+            {levels.map((name, i) => (
+              <li
+                key={name}
+                aria-current={ladder.stage === i + 1 ? "step" : undefined}
+                data-done={i < ladder.cleared.length}
+              >
+                <b>{i < ladder.cleared.length ? "✓" : i + 1}</b>
+                {name}
+              </li>
+            ))}
+          </ol>
+        )}
         <h2 className="game-title">
-          {result
-            ? g.score
-              ? "You got it!"
-              : "The year was"
-            : "Guess the year"}
+          {cleared
+            ? "Round cleared!"
+            : result
+              ? ladder
+                ? ladder.cleared.length === 3
+                  ? "All three cleared!"
+                  : "The year was"
+                : g.score
+                  ? "You got it!"
+                  : "The year was"
+              : "Guess the year"}
         </h2>
         <div className="meta">
           <div className="points">
-            <small>{result ? "Final score" : "Score"}</small>
+            <small>
+              {result ? "Final score" : ladder ? "Total score" : "Score"}
+            </small>
             <b key={g.score} aria-live="polite">
               {g.score.toLocaleString("en-US")}
             </b>
@@ -443,14 +493,18 @@ export default function Game({
             )}
           />
           <div className="attempts">
-            <small>{result ? "Guesses used" : "Guesses left"}</small>
+            <small>{result || cleared ? "Guesses used" : "Guesses left"}</small>
             <b>
-              {result ? g.guesses.length : 5 - g.guesses.length}
-              <span> / 5</span>
+              {result && ladder
+                ? ladder.guesses
+                : result || cleared
+                  ? g.guesses.length
+                  : 5 - g.guesses.length}
+              {!(result && ladder) && <span> / 5</span>}
             </b>
           </div>
         </div>
-        {result ? (
+        {result || cleared ? (
           <div className="rule" aria-hidden="true" />
         ) : (
           <div
@@ -474,7 +528,26 @@ export default function Game({
         {g.opponent !== undefined && (
           <p className="text-center">Your friend scored {g.opponent} points.</p>
         )}
-        {result ? (
+        {cleared && ladder ? (
+          <section className="paper unlocked" role="status">
+            <strong>
+              +{ladder.cleared.at(-1)?.toLocaleString("en-US")} points
+            </strong>
+            <p>
+              You solved {levels[ladder.stage - 1]} in {g.guesses.length}{" "}
+              {g.guesses.length === 1 ? "guess" : "guesses"}. Your points carry
+              over.
+            </p>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => void run("games/" + g.id + "/next", {})}
+            >
+              {busy ? "Opening…" : "Play " + levels[ladder.stage]}{" "}
+              <ArrowRight />
+            </button>
+          </section>
+        ) : result ? (
           <Result
             g={g}
             key={g.id}
@@ -516,7 +589,13 @@ export default function Game({
                         <ChevronLeft />
                       </button>
                     )}
-                    Clue {index + 1} of {topic != null ? 3 : 8}
+                    {ladder ? (
+                      "+" + ladder.available + " pts"
+                    ) : (
+                      <>
+                        Clue {index + 1} of {topic != null ? 3 : 8}
+                      </>
+                    )}
                     {g.clues.length > 1 && (
                       <button
                         aria-label="Next clue"
@@ -549,7 +628,6 @@ export default function Game({
                             {last.hint}
                           </strong>{" "}
                           than {last.year}
-                          {g.era && <span className="era">Try {g.era}</span>}
                         </>
                       )}
               </div>
@@ -631,11 +709,16 @@ export default function Game({
             ) : (
               <>
                 <div className="row index-title">
-                  <h2>{g.clues.length === 8 ? "Your clues" : "More clues"}</h2>
-                  <small>{g.clues.length} of 8 revealed</small>
+                  <h2>
+                    {g.clues.length === limit ? "Your clues" : "More clues"}
+                  </h2>
+                  <small>
+                    {g.clues.length} of {limit} revealed
+                  </small>
                 </div>
                 <div className="index-grid">
                   {names.map((name, k) => {
+                    if (ladder && !ladder.categories.includes(k)) return null;
                     const J = icons[k],
                       pos = g.clues.findIndex((x) => x.category === k);
                     return (

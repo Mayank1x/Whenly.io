@@ -21,7 +21,7 @@ export function Clock({ seconds }: { seconds: number }) {
 }
 
 import { api, Modal, JoinPrompt } from "./ui";
-import { List } from "./account";
+
 import {
   Download,
   Share2,
@@ -105,16 +105,28 @@ export function Result({
       .join("") + "⬜".repeat(5 - g.guesses.length);
   const text = [
     "Whenly · " + label,
-    g.score.toLocaleString("en-US") +
-      "/1,000 points · " +
-      g.guesses.length +
-      "/5 guesses",
-    blocks,
-    ...(rank ? ["Daily rank #" + rank.rank + " of " + rank.players] : []),
-    g.clues.length + (g.clues.length === 1 ? " clue used" : " clues used"),
+    g.ladder
+      ? g.score.toLocaleString("en-US") +
+        "/3,000 points · " +
+        g.ladder.cleared.length +
+        "/3 rounds"
+      : g.score.toLocaleString("en-US") +
+        "/1,000 points · " +
+        g.guesses.length +
+        "/5 guesses",
+    g.ladder
+      ? ["Easy", "Medium", "Above medium"]
+          .map((label, i) => label + " " + (g.ladder!.cleared[i] ?? "—"))
+          .join(" · ")
+      : blocks,
+    ...(rank ? ["Daily rank #" + rank.rank] : []),
+    (g.ladder?.clues ?? g.clues.length) +
+      ((g.ladder?.clues ?? g.clues.length) === 1
+        ? " clue used"
+        : " clues used"),
     ...(g.mode === "daily" && r.streak ? [r.streak + "-day streak"] : []),
     "",
-    g.score === 1000
+    g.score === (g.ladder ? 3000 : 1000)
       ? "Can you match my perfect score?"
       : g.score
         ? "Can you beat my score?"
@@ -181,23 +193,31 @@ export function Result({
   }
   return (
     <>
-      <section className="panel result text-center my-4" data-win={!!g.score}>
+      <section
+        className="panel result text-center my-4"
+        data-win={g.ladder ? g.ladder.cleared.length === 3 : !!g.score}
+      >
         <div className="eyebrow">
-          {g.score ? "Year discovered" : "Puzzle closed"}
+          {g.ladder
+            ? "Daily score"
+            : g.score
+              ? "Year discovered"
+              : "Puzzle closed"}
         </div>
         <h2 className="heading">{r.title}</h2>
         {g.mode === "daily" && (
           <a className="my-place" href="/leaderboard">
             <Trophy />{" "}
-            {rank
-              ? "Daily rank #" + rank.rank + " of " + rank.players
-              : "View daily leaderboard"}{" "}
+            {rank ? "Daily rank #" + rank.rank : "View daily leaderboard"}{" "}
             <ArrowRight />
           </a>
         )}
         <dl className="results-grid">
           {[
-            ["Clues", g.clues.length + (topicName ? "/3" : "/8")],
+            [
+              "Clues",
+              g.ladder?.clues ?? g.clues.length + (topicName ? "/3" : "/8"),
+            ],
             ["Time", (r.duration / 1000).toFixed(1) + "s"],
             g.mode === "daily"
               ? ["Daily streak", r.streak]
@@ -221,24 +241,38 @@ export function Result({
         {r.percentile != null && (
           <p>Scored above {r.percentile}% of finishers</p>
         )}
-        <div className="trail" aria-label="Guess history">
-          {Array.from({ length: 5 }, (_, i) => {
-            const hint = g.guesses[i]?.hint;
-            return (
-              <span key={i} data-hint={hint} aria-label={hint || "Unused"}>
-                {hint === "Correct" ? (
-                  <Check />
-                ) : hint === "Earlier" ? (
-                  <ArrowDown />
-                ) : hint === "Later" ? (
-                  <ArrowUp />
-                ) : (
-                  ""
-                )}
-              </span>
-            );
-          })}
-        </div>
+        {g.ladder ? (
+          <div className="round-summary">
+            {["Easy", "Medium", "Above medium"].map((label, i) => (
+              <div key={label}>
+                {label}
+                <b>
+                  {g.ladder!.cleared[i] ??
+                    (g.ladder!.stage === i + 1 ? "0" : "—")}
+                </b>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="trail" aria-label="Guess history">
+            {Array.from({ length: 5 }, (_, i) => {
+              const hint = g.guesses[i]?.hint;
+              return (
+                <span key={i} data-hint={hint} aria-label={hint || "Unused"}>
+                  {hint === "Correct" ? (
+                    <Check />
+                  ) : hint === "Earlier" ? (
+                    <ArrowDown />
+                  ) : hint === "Later" ? (
+                    <ArrowUp />
+                  ) : (
+                    ""
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        )}
         <div className="actions">
           <button
             className="primary"
@@ -311,8 +345,16 @@ export function Result({
                       timeZone: "UTC",
                     })}
                   </small>
-                  <b data-won={!!d.score}>
-                    {d.score ? <Check /> : d.score === 0 ? "×" : "–"}
+                  <b data-won={!!d.score && !d.partial}>
+                    {d.partial ? (
+                      "◐"
+                    ) : d.score ? (
+                      <Check />
+                    ) : d.score === 0 ? (
+                      "×"
+                    ) : (
+                      "–"
+                    )}
                   </b>
                 </span>
               ))}
@@ -328,13 +370,6 @@ export function Result({
           Next daily in <Clock seconds={g.remaining} />
         </small>
       </section>
-      {g.mode === "daily" && (
-        <section className="panel daily-summary">
-          <h2>Daily results</h2>
-          <small>Today’s players · resets at midnight UTC</small>
-          <List data={r.global} />
-        </section>
-      )}
       <Ad />
       {share && (
         <Modal
@@ -353,7 +388,7 @@ export function Result({
                 " · " +
                 g.score +
                 " points · " +
-                g.guesses.length +
+                (g.ladder?.guesses ?? g.guesses.length) +
                 " guesses"
               }
             />

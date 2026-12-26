@@ -35,7 +35,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 import { base } from "./site";
 const title = "Whenly · Guess the year",
   description =
-    "You know what happened. But when? Use historical clues to deduce the mystery year in five guesses. A new puzzle every day.";
+    "You know what happened. But when? Solve three mystery years with five guesses per round. A new set every day.";
 export const metadata = {
   metadataBase: new URL(base),
   title,

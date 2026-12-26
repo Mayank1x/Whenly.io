@@ -2493,3 +2493,78 @@ footer a:focus-visible {
     }
   }
 }
+
+.ladder,
+.round-summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(8px, 3vw, 28px);
+  margin: 16px auto;
+  font-size: clamp(12px, 2.8vw, 15px);
+  color: var(--muted);
+}
+.ladder li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.ladder b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--soft);
+  width: 1.65em;
+  height: 1.65em;
+}
+.ladder [aria-current],
+.ladder [data-done="true"] {
+  color: var(--green);
+}
+.ladder [aria-current] b,
+.ladder [data-done="true"] b {
+  background: var(--accent);
+  color: var(--on);
+}
+.unlocked {
+  text-align: center;
+  padding-block: 32px;
+}
+.unlocked strong {
+  font-size: 28px;
+  color: var(--green);
+}
+.unlocked p {
+  margin: 12px 0 20px;
+}
+.unlocked button {
+  margin: auto;
+  padding-inline: 24px;
+}
+.round-summary b {
+  display: block;
+  font-size: 20px;
+  color: var(--ink);
+}
+.archive-entry span {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .archive-entry {
+    flex-direction: column;
+    align-items: start !important;
+  }
+}
+
+#opening-clue {
+  height: auto;
+  min-height: 126px;
+  padding: 20px;
+  color: var(--ink);
+  font-size: clamp(19px, 3vw, 26px);
+  font-weight: 600;
+  line-height: 1.35;
+}

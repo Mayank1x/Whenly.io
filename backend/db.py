@@ -138,6 +138,7 @@ class Clue(Base):
 
 
 class Daily(Base):
+    levels = C(JSON(none_as_null=True))
     __tablename__ = "daily_puzzles"
     id = fk("puzzles")
     date = C(Date, primary_key=True)
@@ -145,6 +146,7 @@ class Daily(Base):
 
 
 class Attempt(Base):
+    run = C(JSON(none_as_null=True))
     __tablename__ = "game_attempts"
     id = pk()
     user = fk("users")
@@ -167,12 +169,13 @@ class Attempt(Base):
 
 
 class Guess(Base):
+    stage = C(I, default=1, nullable=False)
     __tablename__ = "attempt_guesses"
     id = pk()
     attempt = fk("game_attempts")
     year = C(I)
     pos = C(I)
-    __table_args__ = (UniqueConstraint("attempt", "year"),)
+    __table_args__ = (UniqueConstraint("attempt", "stage", "year"),)
 
 
 class Reveal(Base):

@@ -78,7 +78,7 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
     "DM Sans Variable",
   );
   line(
-    "Points out of 1,000",
+    g.ladder ? "Points out of 3,000" : "Points out of 1,000",
     story ? -26 : 30,
     22,
     green,
@@ -86,35 +86,46 @@ export async function scoreCard(g: GameData, label: string, story: boolean) {
     600,
   );
   const y = story ? 48 : 54;
-  for (let i = 0; i < 5; i++) {
-    const hint = g.guesses[i]?.hint,
-      x = (i - 2) * 78;
-    box(
-      x - 32,
-      y,
-      64,
-      64,
-      14,
-      !hint ? "#edf1f9" : hint === "Correct" ? green : "#dce6ff",
+  if (g.ladder)
+    line(
+      g.ladder.cleared.length + " of 3 rounds cleared",
+      y + 44,
+      36,
+      ink,
+      "DM Sans Variable",
     );
-    if (hint) {
-      c.save();
-      c.translate(x, 0);
-      line(
-        hint === "Correct" ? "✓" : hint === "Earlier" ? "↓" : "↑",
-        y + 47,
-        42,
-        hint === "Correct" ? "#fff" : ink,
-        "Arial",
+  else
+    for (let i = 0; i < 5; i++) {
+      const hint = g.guesses[i]?.hint,
+        x = (i - 2) * 78;
+      box(
+        x - 32,
+        y,
+        64,
+        64,
+        14,
+        !hint ? "#edf1f9" : hint === "Correct" ? green : "#dce6ff",
       );
-      c.restore();
+      if (hint) {
+        c.save();
+        c.translate(x, 0);
+        line(
+          hint === "Correct" ? "✓" : hint === "Earlier" ? "↓" : "↑",
+          y + 47,
+          42,
+          hint === "Correct" ? "#fff" : ink,
+          "Arial",
+        );
+        c.restore();
+      }
     }
-  }
   line(
-    g.guesses.length +
-      "/5 guesses   ·   " +
-      g.clues.length +
-      (g.clues.length === 1 ? " clue" : " clues"),
+    g.ladder
+      ? g.ladder.guesses + " guesses   ·   " + g.ladder.clues + " clues"
+      : g.guesses.length +
+          "/5 guesses   ·   " +
+          g.clues.length +
+          (g.clues.length === 1 ? " clue" : " clues"),
     story ? 188 : 161,
     28,
     ink,

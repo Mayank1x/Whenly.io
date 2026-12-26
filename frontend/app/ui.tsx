@@ -83,25 +83,22 @@ export function Rules() {
   return (
     <article className="rules">
       <p>
-        Guess a year from 1900 through the current year. Everyone gets the same
-        daily puzzle at midnight UTC.
+        Daily has three rounds. Solve Easy to unlock Medium, then Above medium.
+        Each round has a different year and five guesses. Every clue in that
+        round points to the same year.
       </p>
       <p>
-        All clues come from one year. Daily and Practice offer eight subjects.
-        In Categories, pick one subject and get three clues just about it.
+        Earlier means the answer is before your guess. Later means it comes
+        after. Pick a subject to reveal another clue.
       </p>
       <p>
-        You have five guesses. “Earlier” means go back in time. “Later” means
-        try a more recent year. After a miss you’ll also get an era hint.
+        Start at zero. A correct answer earns up to 1,000 points. Each extra
+        clue reduces the round by 60 and each miss by 100. You keep points from
+        cleared rounds. Finish all three for a daily win.
       </p>
       <p>
-        Start with 1,000 points. Each extra clue costs 60 and each miss costs
-        100. Run out of guesses or leave a started daily puzzle unfinished at
-        reset and you score zero.
-      </p>
-      <p>
-        Time only breaks ties. Sign in to compete publicly. Practice and
-        Categories never change your streak.
+        A new set opens at midnight UTC. Sign in to rank publicly. Practice and
+        Categories are separate single rounds.
       </p>
     </article>
   );

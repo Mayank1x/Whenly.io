@@ -16,7 +16,12 @@ from content import schedule, practice_editions
 def ensure_schedule(db, day):
     # Refill in batches. Recheck after the lock if several requests arrive together.
     def ready():
-        return db.get(Daily, day) and db.get(Daily, day + timedelta(days=7))
+        return (
+            db.query(Daily.date)
+            .filter(Daily.date.in_([day, day + timedelta(days=7)]))
+            .count()
+            == 2
+        )
 
     if not ready():
         db.execute(text("select pg_advisory_xact_lock(871004)"))
@@ -312,6 +317,7 @@ def resume(aid: str, db=Depends(transaction), u=Depends(player)):
 )
 def unlock(aid: str, body: Category, db=Depends(transaction), u=Depends(player)):
     a = load(db, u, aid, True)
+    check(body.stage == stage(a), "Round changed. Reload to continue.", 409)
     reveal(db, a, body.category, body.step)
     return response(db, a, now())
 
@@ -324,8 +330,20 @@ def unlock(aid: str, body: Category, db=Depends(transaction), u=Depends(player))
 def submit(aid: str, body: Year, db=Depends(transaction), u=Depends(player)):
     a = load(db, u, aid, True)
     t = now()
+    check(body.stage == stage(a), "Round changed. Reload to continue.", 409)
     state = guess(db, a, body.year, t)
     return response(db, a, t, state=state)
+
+
+@router.post(
+    "/games/{aid}/next",
+    response_model=Completed | Active,
+    response_model_exclude_none=True,
+)
+def next_round(aid: str, body: Step, db=Depends(transaction), u=Depends(player)):
+    a = load(db, u, aid, True)
+    advance(db, a, body.stage)
+    return response(db, a, now())
 
 
 @router.get("/games/{aid}/result", response_model=Completed)
@@ -377,11 +395,16 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
     mode = "practice" if body.topic is None else f"topic:{body.topic}"
     if body.topic is not None and body.low == 2000:
         mode += ":recent"
-    options = {year for (year,) in db.query(Puzzle.year).distinct().filter(
-        Puzzle.pool == "practice",
-        Puzzle.verified,
-        Puzzle.year.between(body.low, min(body.high, t.year)),
-    )}
+    options = {
+        year
+        for (year,) in db.query(Puzzle.year)
+        .distinct()
+        .filter(
+            Puzzle.pool == "practice",
+            Puzzle.verified,
+            Puzzle.year.between(body.low, min(body.high, t.year)),
+        )
+    }
     check(options, "No published practice puzzles in this range yet.", 422)
     # Choose a year first so extra editions don't bias the year distribution.
     recent = (
@@ -408,7 +431,8 @@ def practice(body: Practice, db=Depends(transaction), u=Depends(player)):
         db.query(Attempt.puzzle, Puzzle.pool)
         .join(Puzzle, Attempt.puzzle == Puzzle.id)
         .filter(Attempt.user == u.id, Attempt.mode == mode, Puzzle.year == year)
-        .order_by(Attempt.started.desc()).all()
+        .order_by(Attempt.started.desc())
+        .all()
     )
     alternate = bool(played and played[0].pool == "collection")
     editions = practice_editions(db, year, [], force=True, alternate=alternate)
@@ -478,12 +502,22 @@ def join(token: str, db=Depends(transaction), u=Depends(player)):
         a = db.get(Attempt, entry.attempt)
     elif entry:
         a = start(
-            db, u, src.puzzle, src.mode if topic(src) is not None else "challenge", t
+            db,
+            u,
+            src.puzzle,
+            src.mode if topic(src) is not None else "challenge",
+            t,
+            levels=src.run["levels"] if src.run else None,
         )
         entry.attempt = a.id
     else:
         a = start(
-            db, u, src.puzzle, src.mode if topic(src) is not None else "challenge", t
+            db,
+            u,
+            src.puzzle,
+            src.mode if topic(src) is not None else "challenge",
+            t,
+            levels=src.run["levels"] if src.run else None,
         )
         db.add(Participant(challenge=token, user=u.id, attempt=a.id))
     return response(db, a, t, src.score)
@@ -509,21 +543,32 @@ def report(aid: str, body: Note, db=Depends(transaction), u=Depends(player)):
 class Contact(Strict):
     topic: Literal["Feedback", "Bug", "Clue correction", "Account or privacy"]
     message: str = Field(min_length=10, max_length=1500)
-    reply_to: str | None = Field(None, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    reply_to: str | None = Field(
+        None, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+    )
 
 
 @router.post("/contact", status_code=201)
 def contact(body: Contact, db=Depends(transaction), u=Depends(player)):
     message = body.message.strip()
-    check(len(message) >= 10 and "\x00" not in message + (body.reply_to or ""),
-          "Please include at least 10 characters of detail.", 422)
+    check(
+        len(message) >= 10 and "\x00" not in message + (body.reply_to or ""),
+        "Please include at least 10 characters of detail.",
+        422,
+    )
     # player() holds the user lock until this transaction commits.
-    recent = db.query(ContactMessage).filter(
-        ContactMessage.sender == u.id,
-        ContactMessage.created > now() - timedelta(hours=1),
-    ).count()
+    recent = (
+        db.query(ContactMessage)
+        .filter(
+            ContactMessage.sender == u.id,
+            ContactMessage.created > now() - timedelta(hours=1),
+        )
+        .count()
+    )
     check(recent < 3, "Message limit reached. Please try again in an hour.", 429)
-    item = ContactMessage(sender=u.id, topic=body.topic, message=message, reply_to=body.reply_to)
+    item = ContactMessage(
+        sender=u.id, topic=body.topic, message=message, reply_to=body.reply_to
+    )
     db.add(item)
     db.flush()
     return {"reference": item.id[:10]}
@@ -532,8 +577,12 @@ def contact(body: Contact, db=Depends(transaction), u=Depends(player)):
 @router.get("/archive")
 def archive(db=Depends(transaction)):
     return [
-        dict(date=str(d), year=y)
-        for d, y in db.query(Daily.date, Puzzle.year)
+        dict(
+            date=str(d),
+            year=y if not levels else levels[0]["year"],
+            years=[x["year"] for x in levels] if levels else [y],
+        )
+        for d, y, levels in db.query(Daily.date, Puzzle.year, Daily.levels)
         .join(Puzzle, Daily.id == Puzzle.id)
         .filter(Daily.date < now().date())
         .order_by(Daily.date.desc())
@@ -546,7 +595,13 @@ def history(year: int, db=Depends(transaction)):
     check(
         db.query(Daily)
         .join(Puzzle, Daily.id == Puzzle.id)
-        .filter(Daily.date < now().date(), Puzzle.year == year)
+        .filter(
+            Daily.date < now().date(),
+            ((Daily.levels == None) & (Puzzle.year == year))
+            | (Daily.levels[0]["year"].as_integer() == year)
+            | (Daily.levels[1]["year"].as_integer() == year)
+            | (Daily.levels[2]["year"].as_integer() == year),
+        )
         .first()
     )
     return capsule(db, year)

@@ -50,7 +50,7 @@ The additional events in data/extra.csv come from dated film, music, sport and d
 
 Mixed practice and category rounds use three verified collection puzzles per year. Category rounds take one event in the chosen subject from each edition. A separate mode on the attempt preserves subject and range for replays and challenges. New collections are generated on first use. Keep the three edition IDs stable for existing attempts. For a content refresh, version the collection and retain the old version for active links.
 
-The default category range starts at 2000. Players can also select all years. After a miss the game suggests a twenty-year interval, narrowing to ten years after a second miss. The hint respects previous guesses and does not cost extra points.
+The default category range starts at 2000. Players can also select all years. Misses show Earlier or Later. The year bounds follow previous guesses.
 
 ## Extended library
 
@@ -68,3 +68,11 @@ select now() as sampled_at,
 from game_attempts
 where coalesce(last_action, started) >= now()-interval '24 hours';
 ```
+
+## Three-round daily play
+
+Apply Alembic upgrades before deploying. Import data/releases.csv and run the schedule command. The releases importer reads cached Wikipedia tables under .cache/levels using article slugs as HTML filenames. Each row retains a source URL.
+
+The private daily_puzzles.levels field contains three ordered puzzle IDs and their selection metadata. The scheduler prefers recognizable recent events first, then broader subjects and less obvious events. Only subjects with eligible facts appear. The legacy daily ID is retained for compatibility. Do not use the legacy preview or replace commands to modify a published set.
+
+A correct answer banks up to 1,000 points. The next endpoint requires the current stage to be cleared. Clearing all three counts as a win. Players who run out of guesses or time keep points already earned.

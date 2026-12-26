@@ -31,6 +31,7 @@ def isolated():
             ingest(db, ROOT / "data/highlights.csv")
             ingest(db, ROOT / "data/extra.csv")
             ingest(db, ROOT / "data/library.csv")
+            ingest(db, ROOT / "data/releases.csv")
             facts = catalog(db)
             for i in range(8):
                 d = now().date() - timedelta(days=i)
@@ -45,6 +46,13 @@ def isolated():
         test.dispose()
         with engine.begin() as conn:
             conn.execute(DropSchema(schema, cascade=True))
+
+
+@pytest.fixture(autouse=True)
+def separate_rate_limits():
+    from main import hits
+
+    hits.clear()
 
 
 def client():
@@ -276,7 +284,8 @@ def test_convert_legacy_daily_without_resetting_attempts():
         assert db.get(Clue, original).predicate == "incident"
     after = c.post("daily").json()
     assert after["id"] == before["id"]
-    assert after["score"] == before["score"]
+    assert after["score"] == 0
+    assert after["ladder"]["available"] == before["score"]
     assert [c["category"] for c in after["clues"]] == [
         c["category"] for c in before["clues"]
     ]
@@ -411,7 +420,7 @@ def test_topic_round():
                 for x in data["clues"]
             )
         miss = c.post(path + "/guess", json={"year": 1980}).json()
-        assert miss["era"] == "2000–2019" and miss["guesses"][0]["hint"] == "Later"
+        assert "era" not in miss and miss["guesses"][0]["hint"] == "Later"
         assert c.post(path + "/guess", json={"year": 2001}).json()["score"] == 780
         assert c.post("stats").json()["played"] == 0
         token = c.post(path + "/challenge").json()["token"]
@@ -427,9 +436,18 @@ def test_recent_category_limits_and_daily_history():
     assert c.post(path + "/guess", json={"year": 1999}).status_code == 422
     assert c.get(path).json()["low"] == 2000
     daily_round = c.post("daily").json()
-    win = c.post("games/" + daily_round["id"] + "/guess", json={"year": 1980}).json()
+    with DB.begin() as db:
+        levels = db.get(Daily, now().date()).levels or [{"year": 1980}]
+    path = "games/" + daily_round["id"]
+    for i, level in enumerate(levels, 1):
+        if i > 1:
+            c.post(path + "/next", json={"stage": i - 1})
+        win = c.post(path + "/guess", json={"year": level["year"], "stage": i}).json()
     assert len(win["result"]["week"]) == 7
-    assert win["result"]["week"][-1] == {"day": win["date"], "score": 1000}
+    assert win["result"]["week"][-1] == {
+        "day": win["date"],
+        "score": 1000 * len(levels),
+    }
     assert win["result"]["streak"] == 1
 
 
@@ -455,5 +473,55 @@ def test_repeat_year_rotates_library_and_records_activity():
         data = c.post("practice", json={"key": uid(), "low": 2001, "high": 2001}).json()
         ids.append(data["id"])
     with DB.begin() as db:
-        assert [db.get(Puzzle, db.get(Attempt, aid).puzzle).pool for aid in ids] == ["collection", "library"]
+        assert [db.get(Puzzle, db.get(Attempt, aid).puzzle).pool for aid in ids] == [
+            "collection",
+            "library",
+        ]
         assert all(db.get(Attempt, aid).last_action for aid in ids)
+
+
+def test_ladder_gating_score_and_retries():
+    from content import schedule_levels
+
+    with DB.begin() as db:
+        schedule_levels(db, catalog(db), now().date(), 1)
+        plan = db.get(Daily, now().date()).levels
+    try:
+        assert len(set(l["year"] for l in plan)) == 3
+        c = client()
+        g = c.post("daily").json()
+        path = "games/" + g["id"]
+        assert g["score"] == 0 and "year" not in g["ladder"]
+        assert c.post(path + "/next", json={"stage": 1}).status_code == 409
+        for i, l in enumerate(plan, 1):
+            assert g["ladder"]["stage"] == i and len(g["clues"]) == 1
+            r = c.post(path + "/guess", json={"stage": i, "year": 1900})
+            assert r.status_code == 200, r.text
+            assert r.json()["guesses"][0]["hint"] == "Later"
+            g = c.post(
+                path + "/clue", json={"stage": i, "category": l["categories"][1]}
+            ).json()
+            assert g["score"] == (i - 1) * 840
+            for _ in range(2):
+                g = c.post(path + "/guess", json={"stage": i, "year": l["year"]}).json()
+                assert g["score"] == 840 * i
+            assert c.post("daily").json()["score"] == g["score"]
+            if i < 3:
+                assert "result" not in g
+                for _ in range(2):
+                    g = c.post(path + "/next", json={"stage": i}).json()
+                assert (
+                    c.post(path + "/guess", json={"stage": i, "year": 1950}).status_code
+                    == 409
+                )
+        assert g["result"]["streak"] == 1 and g["ladder"]["cleared"] == [840] * 3
+        other = client()
+        path = "games/" + other.post("daily").json()["id"]
+        other.post(path + "/guess", json={"year": plan[0]["year"]})
+        other.post(path + "/next", json={})
+        for y in range(1900, 1905):
+            end = other.post(path + "/guess", json={"stage": 2, "year": y}).json()
+        assert end["score"] == 1000 and end["result"]["streak"] == 0
+    finally:
+        with DB.begin() as db:
+            db.get(Daily, now().date()).levels = None

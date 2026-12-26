@@ -86,7 +86,7 @@ export function ContactForm() {
 export function ArchiveList({
   rows,
 }: {
-  rows: { date: string; year: number }[];
+  rows: { date: string; year: number; years?: number[] }[];
 }) {
   const [query, search] = useState(""),
     [limit, show] = useState(12);
@@ -98,7 +98,7 @@ export function ArchiveList({
   });
   const label = (d: string) => dates.format(new Date(d + "T12:00:00Z"));
   const matches = rows.filter((r) =>
-    (r.date + " " + label(r.date) + " " + r.year)
+    (r.date + " " + label(r.date) + " " + (r.years || [r.year]).join(" "))
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -120,7 +120,13 @@ export function ArchiveList({
         {matches.slice(0, limit).map((r) => (
           <div key={r.date} className="archive-entry">
             <time dateTime={r.date}>{label(r.date)}</time>
-            <a href={"/history/" + r.year}>Explore {r.year} →</a>
+            <span>
+              {(r.years || [r.year]).map((y) => (
+                <a key={y} href={"/history/" + y}>
+                  {y} →{" "}
+                </a>
+              ))}
+            </span>
           </div>
         ))}
       </div>

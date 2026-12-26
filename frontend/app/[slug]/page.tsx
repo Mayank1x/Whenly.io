@@ -39,8 +39,9 @@ export default async function Public({ params }: Props) {
         {slug === "how-to-play" && (
           <>
             <p className="intro">
-              Find the year that connects the clues. You have five guesses and
-              the first clue is free.
+              Today’s game has three different years. Solve Easy, Medium and
+              Above medium in order. Each round gives you five guesses and a
+              free clue.
             </p>
             <h2>Play a round</h2>
             <p>
@@ -62,9 +63,14 @@ export default async function Public({ params }: Props) {
             </div>
             <h2>How scoring works</h2>
             <p>
-              Start with 1,000 points. Each wrong guess costs 100 points and
-              each extra clue costs 60. The example above earns 840 points. A
-              fifth miss or an unfinished daily round at reset earns zero.
+              Start at zero and earn up to 1,000 points per solved round. A
+              wrong guess reduces the round by 100 points. An extra clue costs
+              60. The example above earns 840 points. A perfect day earns 3,000.
+            </p>
+            <p>
+              After five misses in one round, or at the midnight UTC reset, the
+              game ends. You keep your earned points. Solve all three rounds for
+              a daily win and a streak day.
             </p>
             <h2>Choose a mode</h2>
             <p>

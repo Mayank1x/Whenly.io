@@ -23,7 +23,7 @@ RANKS = [
 ]
 
 
-def stats(db, u, t):
+def stats(db, u, t, partial=None):
     rows = (
         db.query(Attempt)
         .filter(Attempt.user == u, Attempt.ranked_day != None, Attempt.finished)
@@ -32,13 +32,19 @@ def stats(db, u, t):
     )
     n = len(rows)
     scores = [a.score for a in rows]
-    wins = sum(s > 0 for s in scores)
+
+    def won(a):
+        return len(a.run["cleared"]) == 3 if a.run else a.score > 0
+
+    if partial is not None:
+        partial.update(str(a.date) for a in rows if a.score and not won(a))
+    wins = sum(won(a) for a in rows)
     longest = current = run = 0
     prev = None
     for a in rows:
         run = (
             (run + 1 if prev and prev - a.date == timedelta(days=1) else 1)
-            if a.score
+            if won(a)
             else 0
         )
         longest = max(longest, run)
@@ -49,7 +55,7 @@ def stats(db, u, t):
             and rows[0].date - a.date == timedelta(days=run - 1)
         ):
             current = run
-    recent = sum(scores[:30]) / max(1, min(n, 30))
+    recent = sum(a.score / (3 if a.run else 1) for a in rows[:30]) / max(1, min(n, 30))
     cats = (
         db.query(Clue.category)
         .join(Reveal)
@@ -64,7 +70,9 @@ def stats(db, u, t):
         .order_by(func.count().desc(), Clue.category)
         .first()
     )
-    distribution = Counter(str(a.misses + 1) if a.score else "Loss" for a in rows)
+    distribution = Counter(
+        str(a.misses + (3 if a.run else 1)) if won(a) else "Loss" for a in rows
+    )
 
     def avg(total):
         return round(total / n, 1) if n else 0
@@ -78,12 +86,23 @@ def stats(db, u, t):
         best=max(scores, default=0),
         streak=current,
         longest=longest,
-        perfect=scores.count(1000),
-        guesses=avg(sum(a.misses for a in rows) + wins),
-        clues=avg(sum(a.extras + 1 for a in rows)),
+        perfect=sum(a.score == (3000 if a.run else 1000) for a in rows),
+        guesses=avg(
+            sum(
+                a.misses + (len(a.run["cleared"]) if a.run else int(won(a)))
+                for a in rows
+            )
+        ),
+        clues=avg(sum(a.extras + stage(a) for a in rows)),
         favourite=NAMES[cats[0]] if cats else "—",
         history={str(a.date): a.score for a in rows[:90]},
-        distribution={k: distribution[k] for k in ["1", "2", "3", "4", "5", "Loss"]},
+        distribution={
+            k: distribution[k]
+            for k in [
+                *(str(i) for i in range(1, 16) if i <= 5 or distribution[str(i)]),
+                "Loss",
+            ]
+        },
     )
     awards = [
         key
@@ -191,10 +210,19 @@ def capsule(db, year):
 
 
 def result(db, a, t, target):
-    daily_stats = stats(db, a.user, t) if a.ranked_day else None
+    partial = set()
+    daily_stats = stats(db, a.user, t, partial) if a.ranked_day else None
     obj = {
         "year": target,
-        "title": title(a.score),
+        "title": (
+            (
+                title(a.score / 3)
+                if len(a.run["cleared"]) == 3
+                else f'{len(a.run["cleared"])} of 3 rounds cleared'
+            )
+            if a.run
+            else title(a.score)
+        ),
         "duration": a.duration,
         "streak": daily_stats["streak"] if daily_stats else 0,
         "global": {},
@@ -203,51 +231,11 @@ def result(db, a, t, target):
     if not a.ranked_day:
         return obj
     obj["week"] = [
-        dict(day=str(day), score=daily_stats["history"].get(str(day)))
+        dict(
+            day=str(day),
+            score=daily_stats["history"].get(str(day)),
+            **({"partial": True} if str(day) in partial else {}),
+        )
         for day in (t.date() - timedelta(days=i) for i in range(6, -1, -1))
     ]
-    clause = (Attempt.ranked_day == a.date, Attempt.finished == True)
-    n, total, wins, perfect, below = (
-        db.query(
-            func.count(Attempt.id),
-            func.sum(Attempt.score),
-            func.count().filter(Attempt.score > 0),
-            func.count().filter(Attempt.score == 1000),
-            func.count().filter(Attempt.score < a.score),
-        )
-        .filter(*clause)
-        .one()
-    )
-    if n >= 20:
-        obj["percentile"] = round(100 * below / n)
-
-    def top(q, col):
-        return q.group_by(col).order_by(func.count().desc(), col).first()
-
-    miss = top(
-        db.query(Guess.year).join(Attempt).filter(*clause, Guess.year != target),
-        Guess.year,
-    )
-    cat = top(
-        db.query(Clue.category)
-        .join(Reveal)
-        .join(Attempt, Attempt.id == Reveal.attempt)
-        .filter(*clause, Reveal.pos > 0),
-        Clue.category,
-    )
-    dist = dict(
-        db.query(Attempt.misses, func.count())
-        .filter(*clause, Attempt.score > 0)
-        .group_by(Attempt.misses)
-        .all()
-    )
-    obj["global"] = {
-        "Games": n,
-        "Average": round(total / n, 1),
-        "Win rate": f"{wins/n:.0%}",
-        "Perfect": f"{perfect/n:.0%}",
-        "Common miss": miss[0] if miss else "—",
-        "Top clue": NAMES[cat[0]] if cat else "—",
-        "Wins in 1–5 guesses": " / ".join(str(dist.get(i, 0)) for i in range(5)),
-    }
     return obj
